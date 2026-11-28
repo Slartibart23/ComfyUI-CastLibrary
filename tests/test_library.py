@@ -128,7 +128,8 @@ class LibraryTest(unittest.TestCase):
 
         lib.delete_images(["PERSONS/a (1).png"])
         self.assertEqual(sorted(self.trashed), sorted(["PERSONS/a (1).png", "PERSONS/a (1).mask.png",
-                                                       "PERSONS/a (1).paint.png", "PERSONS/a (1).shape.json"]))
+                                                       "PERSONS/a (1).paint.png", "PERSONS/a (1).shape.json",
+                                                       "PERSONS/a (1).origin.json"]))
         self.assertEqual([i["name"] for i in lib.list_images("PERSONS")], ["a.png"])
         with self.assertRaises(lib.LibraryError):
             lib.delete_images(["PERSONS/missing.png"])
@@ -323,6 +324,28 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual((w, h), (2048, 1024))
         self.assertEqual([round(float(v), 2) for v in out[0, 500, 1000]], [1.0, 0.0, 0.0])
         self.assertEqual([round(float(v), 2) for v in out[0, 500, 1015]], [0.0, 0.0, 0.0])
+
+    def test_original_file_name_is_kept(self):
+        # dropped: stored with a hash, the original name (with its case) comes back
+        d = lib.save_upload("@drop", "P7190943.JPG", png_bytes())
+        self.assertRegex(d, r"^@drop/P7190943_[0-9a-f]{10}\.jpg$")
+        self.assertEqual(lib.image_info(lib.image_file(d))["origin"], "P7190943.JPG")
+        # dropped before origins were stored: name rebuilt from "<stem>_<hash><ext>"
+        os.remove(lib.origin_path(lib.image_file(d)))
+        self.assertEqual(lib.image_info(lib.image_file(d))["origin"], "P7190943.jpg")
+        lib.save_upload("@drop", "P7190943.JPG", png_bytes())  # same content again: origin written
+        self.assertEqual(lib.read_origin(lib.image_file(d)), "P7190943.JPG")
+        # library upload with a taken name, origin travels with the image and is deleted with it
+        lib.save_upload("PERSONS", "face.png", png_bytes())
+        b = lib.save_upload("PERSONS", "face.png", png_bytes())
+        self.assertEqual(b, "PERSONS/face (1).png")
+        self.assertEqual(lib.image_info(lib.image_file(b))["origin"], "face.png")
+        moved = lib.move_images([b], "CLOTHES")[b]
+        self.assertEqual(lib.read_origin(lib.image_file(moved)), "face.png")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "user", "cast_library", "PERSONS", "face (1).origin.json")))
+        lib.delete_images([moved])
+        self.assertFalse(os.path.exists(lib.origin_path(lib.resolve(moved))))
+        self.assertEqual([i["name"] for i in lib.list_images("CLOTHES")], [])
 
     def test_dropped_images_outside_the_library(self):
         a = lib.save_upload("@drop", "photo.png", png_bytes())

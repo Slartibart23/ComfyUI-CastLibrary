@@ -14,10 +14,12 @@ gallery and get it into your workflow as **image + mask** with optional crop and
 | 🖼 Gallery | Opens the library window (see below). Click an image to use it |
 | ⬆ | Upload images into the selected folder. You can also drop files onto the node |
 | 📂 | Opens the selected folder in Explorer |
+| 📍 Show file | Opens Explorer with the loaded image file selected, where it is stored on disk |
+| Original: … 📋 | Original file name of an uploaded or dropped image, to select or copy (browsers do not pass on the folder a file came from) |
 | ＋ | New folder inside the selected folder |
 | 💾 Drop: save / ⏳ Drop: temp | What happens to images dropped onto the node. **save** (off): they are stored in the selected folder. **temp** (on): they are used without saving them in the library (kept in `input/cast_library_drops`, the same image dropped again is reused). In compose mode dropped images are added to the composition |
 | resize, width, height, keep_proportion, divisible_by, upscale_method | Optional resize, same as *Load & Resize Image + Filename* |
-| mask_source | **MaskEditor**: the mask painted with the *Mask Editor* button (or right-click → Open in MaskEditor), stored with the library image; without one the image's alpha channel. **rectangle**: drag a rectangle in the preview. **freehand**: paint the area to keep (brush, lasso, eraser); outside it the image is filled with `fill_color` |
+| mask_source | **MaskEditor**: the mask painted with the *Mask Editor* button (or right-click → Open in MaskEditor), stored with the library image; without one the image's alpha channel. **rectangle**: drag a rectangle in the preview; the ratio menu next to it keeps it at Free, 1:1, 2:3, 3:4, 9:16, 3:2, 4:3 or 16:9 (choosing a ratio adapts an existing rectangle). **freehand**: paint the area to keep (brush, lasso, eraser); outside it the image is filled with `fill_color` |
 | crop_to_mask | **on** (default): image and mask are cut to the bounding box of the mask, like KJNodes *Image Crop By Mask*, before the size limit and the resize. Without a mask nothing is cropped. In MaskEditor mode the preview shows the crop as a dashed frame. **off**: full image |
 | compose | **on**: the node outputs a composition of several images instead (see below), **🧩 Compose** opens the composer. **off** (default): one image |
 

@@ -19,6 +19,17 @@ const FILL_CSS = {
   blue: "#0000ff", white: "#ffffff", black: "#000000",
 };
 const CLIPSPACE_RESULT = /^clipspace-painted-masked-\d+\.png$/;
+// aspect ratio presets of the rectangle (width / height in pixels)
+const RECT_RATIOS = [
+  ["free", "Free", 0],
+  ["1:1", "1:1", 1],
+  ["2:3", "2:3 portrait", 2 / 3],
+  ["3:4", "3:4 portrait", 3 / 4],
+  ["9:16", "9:16 portrait", 9 / 16],
+  ["3:2", "3:2 landscape", 3 / 2],
+  ["4:3", "4:3 landscape", 4 / 3],
+  ["16:9", "16:9 landscape", 16 / 9],
+];
 const MAX_SIDE = 2048; // same as MAX_SIDE in node.py
 
 // size the node outputs before the optional resize (longest side at most MAX_SIDE)
@@ -137,12 +148,47 @@ function setupNode(node) {
     else data.strokes = [];
     save();
   });
+  const ratioSelect = el("select", "padding:1px 2px;background:#222;color:#ddd;border:1px solid #555;border-radius:4px;font:12px sans-serif;");
+  ratioSelect.title = "Aspect ratio of the rectangle";
+  for (const [key, text] of RECT_RATIOS) ratioSelect.appendChild(Object.assign(el("option", null, text), { value: key }));
+  ratioSelect.value = RECT_RATIOS.some(([k]) => k === node.properties.castRectRatio) ? node.properties.castRectRatio : "free";
+  ratioSelect.addEventListener("pointerdown", (e) => e.stopPropagation());
+  ratioSelect.addEventListener("wheel", (e) => e.stopPropagation());
+  ratioSelect.addEventListener("change", () => {
+    node.properties.castRectRatio = ratioSelect.value;
+    if (ratio() && img) {
+      data.rect = fitRatio(data.rect);
+      save();
+    } else {
+      draw();
+    }
+  });
+  const revealBtn = button("📍 Show file", "Show the loaded image file in Explorer (where it is stored on disk)",
+    () => current?.path && openInExplorer(current.path));
+  // original file name of an uploaded / dropped image (the browser never tells
+  // the folder it came from, only the name)
+  const originBox = el("span", "display:inline-flex;align-items:center;gap:3px;font:11px sans-serif;color:var(--descrip-text,#999);");
+  const originField = el("input", "width:150px;padding:1px 4px;background:#222;color:#ddd;border:1px solid #555;border-radius:4px;font:11px sans-serif;");
+  Object.assign(originField, { readOnly: true, title: "Original file name (the browser does not pass on the folder it came from)" });
+  for (const ev of ["pointerdown", "keydown", "wheel", "copy"]) originField.addEventListener(ev, (e) => e.stopPropagation());
+  originField.addEventListener("focus", () => originField.select());
+  const originCopy = button("📋", "Copy the original file name", async () => {
+    try {
+      await navigator.clipboard.writeText(originField.value);
+    } catch {
+      originField.focus();
+      originField.select();
+      document.execCommand("copy");
+    }
+    notify(`Copied: ${originField.value}`, "success");
+  });
+  originBox.append("Original:", originField, originCopy);
   const maskEditBtn = button("Mask Editor", "Paint a mask or colour in ComfyUI's MaskEditor; both are stored with the library image. " +
     "Colour is drawn into the output image in every mask_source mode", () => openMaskEditor());
   const maskDelBtn = button("Remove mask", "Delete the stored MaskEditor mask of this image", () => removeSidecar("mask"));
   const paintDelBtn = button("Remove paint", "Delete the colour painted in the MaskEditor for this image", () => removeSidecar("paint"));
   const modeHint = el("span", "font:11px sans-serif;color:var(--descrip-text,#999);");
-  bar.append(toolButtons, clearBtn, maskEditBtn, maskDelBtn, paintDelBtn, modeHint);
+  bar.append(toolButtons, ratioSelect, clearBtn, revealBtn, originBox, maskEditBtn, maskDelBtn, paintDelBtn, modeHint);
 
   function setTool(t) {
     tool = t;
@@ -338,7 +384,7 @@ function setupNode(node) {
       const inf = await getJSON("/info", { path });
       if (token !== loadToken) return;
       const sameImage = current?.path === path && current?.v === inf.v && img;
-      current = { path, v: inf.v, mask: inf.mask, paint: inf.paint, shape: inf.shape };
+      current = { path, v: inf.v, mask: inf.mask, paint: inf.paint, shape: inf.shape, origin: inf.origin || "" };
       if (pendingShape) {
         pendingShape = null;
         data = parseData(inf.shape_data);
@@ -552,6 +598,66 @@ function setupNode(node) {
     return { nw: [L, T], n: [mx, T], ne: [R, T], e: [R, my], se: [R, B], s: [mx, B], sw: [L, B], w: [L, my], L, T, R, B };
   }
 
+  // chosen aspect ratio (width / height in pixels), 0 = free
+  function ratio() {
+    return RECT_RATIOS.find(([k]) => k === ratioSelect.value)?.[2] || 0;
+  }
+
+  // rect [x, y, w, h] (relative) changed to the chosen ratio: same area and
+  // centre where possible, kept inside the image; no rect = largest centred one
+  function fitRatio(rect) {
+    const r = ratio();
+    if (!r || !img) return rect;
+    const W = img.naturalWidth, H = img.naturalHeight;
+    let cx = 0.5, cy = 0.5, wp = Math.min(W, H * r);
+    if (rect && rect[2] > 0 && rect[3] > 0) {
+      cx = rect[0] + rect[2] / 2;
+      cy = rect[1] + rect[3] / 2;
+      wp = Math.sqrt(rect[2] * W * rect[3] * H * r);
+    }
+    wp = Math.min(wp, W, H * r);
+    const w = wp / W, h = wp / r / H;
+    const x = Math.min(Math.max(cx - w / 2, 0), 1 - w);
+    const y = Math.min(Math.max(cy - h / 2, 0), 1 - h);
+    return [x, y, w, h];
+  }
+
+  // resize with a fixed ratio: corners keep the opposite corner, edges keep the
+  // opposite edge and the centre of the other axis; never leaves the image
+  function constrainRect(type, rect, p) {
+    const r = ratio();
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const [x0, y0, w0, h0] = rect;
+    const hasX = /[ew]/.test(type), hasY = /[ns]/.test(type);
+    const px = clamp01(p.rx), py = clamp01(p.ry);
+    let ax = 0, dx = 1, availX, wantX = 0;
+    if (hasX) {
+      ax = type.includes("w") ? x0 + w0 : x0;
+      dx = px === ax ? (type.includes("w") ? -1 : 1) : Math.sign(px - ax);
+      availX = dx > 0 ? 1 - ax : ax;
+      wantX = Math.abs(px - ax) * W;
+    } else {
+      ax = x0 + w0 / 2;
+      availX = 2 * Math.min(ax, 1 - ax);
+    }
+    let ay = 0, dy = 1, availY, wantY = 0;
+    if (hasY) {
+      ay = type.includes("n") ? y0 + h0 : y0;
+      dy = py === ay ? (type.includes("n") ? -1 : 1) : Math.sign(py - ay);
+      availY = dy > 0 ? 1 - ay : ay;
+      wantY = Math.abs(py - ay) * H;
+    } else {
+      ay = y0 + h0 / 2;
+      availY = 2 * Math.min(ay, 1 - ay);
+    }
+    let wp = hasX && hasY ? Math.max(wantX, wantY * r) : hasX ? wantX : wantY * r;
+    wp = Math.min(wp, availX * W, availY * H * r);
+    const w = wp / W, h = wp / r / H;
+    const x = hasX ? (dx > 0 ? ax : ax - w) : ax - w / 2;
+    const y = hasY ? (dy > 0 ? ay : ay - h) : ay - h / 2;
+    return [x, y, w, h];
+  }
+
   function hitRect(p, box) {
     if (!data.rect) return null;
     const hs = rectHandles(box);
@@ -630,6 +736,12 @@ function setupNode(node) {
     }
     toolButtons.style.display = m === "freehand" ? "inline-flex" : "none";
     clearBtn.style.display = m === "rectangle" || m === "freehand" ? "" : "none";
+    ratioSelect.style.display = m === "rectangle" ? "" : "none";
+    revealBtn.style.display = img && current?.path ? "" : "none";
+    // only when it differs from the stored name (dropped images get a hash, taken names a " (1)")
+    const origin = img && current?.origin && current.origin !== baseOf(current.path) ? current.origin : "";
+    originBox.style.display = origin ? "inline-flex" : "none";
+    if (originField.value !== origin) originField.value = origin;
     maskEditBtn.style.display = img ? "" : "none";
     maskDelBtn.style.display = m === "MaskEditor" && current?.mask ? "" : "none";
     paintDelBtn.style.display = current?.paint ? "" : "none";
@@ -690,7 +802,7 @@ function setupNode(node) {
         ctx.fillRect(hx - HANDLE / 2 - 1, hy - HANDLE / 2 - 1, HANDLE + 2, HANDLE + 2);
       }
       const pw = Math.round(data.rect[2] * img.naturalWidth), ph = Math.round(data.rect[3] * img.naturalHeight);
-      label(ctx, `${pw}×${ph}`, hs.L + 4, hs.T + 4);
+      label(ctx, ratio() ? `${pw}×${ph} · ${ratioSelect.value}` : `${pw}×${ph}`, hs.L + 4, hs.T + 4);
     }
 
     if (m === "freehand") {
@@ -837,6 +949,8 @@ function setupNode(node) {
     if (drag.type === "move") {
       x = Math.min(Math.max(x + dx, 0), 1 - w);
       y = Math.min(Math.max(y + dy, 0), 1 - h);
+    } else if (ratio() && img) {
+      [x, y, w, h] = constrainRect(drag.type, drag.rect, p);
     } else {
       let L = x, T = y, R = x + w, B = y + h;
       if (drag.type.includes("w")) L = clamp01(L + dx);
@@ -962,6 +1076,7 @@ function setupNode(node) {
     if (pathWidget.value && !pathWidget.value.startsWith("@drop/")) node.properties.castDir = dirOf(pathWidget.value);
     renderSelects();
     renderDropButton();
+    ratioSelect.value = RECT_RATIOS.some(([k]) => k === node.properties.castRectRatio) ? node.properties.castRectRatio : "free";
     return r;
   };
 

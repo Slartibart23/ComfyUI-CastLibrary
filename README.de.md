@@ -15,10 +15,12 @@ skaliert) in den Workflow.
 | 🖼 Gallery | Öffnet das Bibliotheksfenster (siehe unten). Ein Klick übernimmt ein Bild |
 | ⬆ | Bilder in den gewählten Ordner hochladen. Dateien können auch auf die Node gezogen werden |
 | 📂 | Öffnet den gewählten Ordner im Explorer |
+| 📍 Show file | Öffnet den Explorer mit der geladenen Bilddatei markiert, dort wo sie auf der Festplatte liegt |
+| Original: … 📋 | Ursprünglicher Dateiname eines hochgeladenen oder per Drag & Drop eingefügten Bildes, zum Markieren oder Kopieren (Browser geben den Ordner einer Datei nicht weiter) |
 | ＋ | Neuer Unterordner im gewählten Ordner |
 | 💾 Drop: save / ⏳ Drop: temp | Was mit Bildern passiert, die auf die Node gezogen werden. **save** (aus): Sie werden im gewählten Ordner gespeichert. **temp** (an): Sie werden verwendet, ohne sie in der Bibliothek zu speichern (abgelegt in `input/cast_library_drops`, dasselbe Bild wird beim erneuten Reinziehen wiederverwendet). Im Compose-Modus kommen reingezogene Bilder in die Komposition |
 | resize, width, height, keep_proportion, divisible_by, upscale_method | Optionales Skalieren wie bei *Load & Resize Image + Filename* |
-| mask_source | **MaskEditor**: die mit dem Button *Mask Editor* (oder Rechtsklick → Open in MaskEditor) gemalte Maske, gespeichert beim Bild in der Bibliothek; ohne Maske der Alphakanal des Bildes. **rectangle**: Rechteck in der Vorschau aufziehen. **freehand**: den zu behaltenden Bereich malen (Pinsel, Lasso, Radierer), außerhalb wird mit `fill_color` gefüllt |
+| mask_source | **MaskEditor**: die mit dem Button *Mask Editor* (oder Rechtsklick → Open in MaskEditor) gemalte Maske, gespeichert beim Bild in der Bibliothek; ohne Maske der Alphakanal des Bildes. **rectangle**: Rechteck in der Vorschau aufziehen; das Menü daneben hält das Seitenverhältnis fest: Free, 1:1, 2:3, 3:4, 9:16, 3:2, 4:3 oder 16:9 (bei der Auswahl wird ein vorhandenes Rechteck angepasst). **freehand**: den zu behaltenden Bereich malen (Pinsel, Lasso, Radierer), außerhalb wird mit `fill_color` gefüllt |
 | crop_to_mask | **on** (Standard): Bild und Maske werden auf das umschließende Rechteck der Maske zugeschnitten, wie mit KJNodes *Image Crop By Mask*, vor Größenbegrenzung und Resize. Ohne Maske wird nichts zugeschnitten. Im MaskEditor-Modus zeigt die Vorschau den Zuschnitt als gestrichelten Rahmen. **off**: ganzes Bild |
 | compose | **on**: Die Node gibt stattdessen eine Komposition aus mehreren Bildern aus (siehe unten), **🧩 Compose** öffnet den Composer. **off** (Standard): ein Bild |
 

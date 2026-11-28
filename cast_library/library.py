@@ -20,6 +20,7 @@ deleting an image in the node takes them along:
     anna_01.mask.png    mask painted in ComfyUI's MaskEditor (white = masked)
     anna_01.paint.png   colour painted in the MaskEditor (RGBA, drawn over the image)
     anna_01.shape.json  rectangle / freehand shape drawn in the node preview
+    anna_01.origin.json original file name of an uploaded or dropped image
 """
 
 import ctypes
@@ -44,7 +45,8 @@ IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", "
 MASK_SUFFIX = ".mask.png"
 PAINT_SUFFIX = ".paint.png"
 SHAPE_SUFFIX = ".shape.json"
-SIDECAR_SUFFIXES = (MASK_SUFFIX, PAINT_SUFFIX, SHAPE_SUFFIX)
+ORIGIN_SUFFIX = ".origin.json"
+SIDECAR_SUFFIXES = (MASK_SUFFIX, PAINT_SUFFIX, SHAPE_SUFFIX, ORIGIN_SUFFIX)
 THUMB_DIR = ".thumbs"
 TRASH_DIR = ".trash"  # deleted files on systems without a reachable recycle bin
 THUMB_SIZE = 320
@@ -56,6 +58,7 @@ DROPS_SUBFOLDER = "cast_library_drops"
 
 _INVALID_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _CLIPSPACE_PAINTED = re.compile(r"^clipspace-painted-masked-(\d+)\.png$")
+_DROP_NAME = re.compile(r"^(.+)_[0-9a-f]{10}(\.[^.]+)$")
 
 _root_override: Optional[str] = None
 
@@ -169,6 +172,32 @@ def shape_path(image_full: str) -> str:
     return os.path.splitext(image_full)[0] + SHAPE_SUFFIX
 
 
+def origin_path(image_full: str) -> str:
+    return os.path.splitext(image_full)[0] + ORIGIN_SUFFIX
+
+
+def read_origin(image_full: str) -> str:
+    """Original file name of an uploaded / dropped image, or '' if unknown."""
+    try:
+        with open(origin_path(image_full), "r", encoding="utf-8") as f:
+            name = json.load(f).get("name")
+        if isinstance(name, str) and name:
+            return name
+    except (OSError, ValueError, AttributeError):
+        pass
+    # dropped before origins were stored: "<stem>_<hash><ext>" gives back the name
+    if is_dropped(to_rel(image_full)):
+        m = _DROP_NAME.match(os.path.basename(image_full))
+        if m:
+            return m.group(1) + m.group(2)
+    return ""
+
+
+def write_origin(image_full: str, name: str) -> None:
+    with open(origin_path(image_full), "w", encoding="utf-8") as f:
+        json.dump({"name": name}, f, ensure_ascii=False)
+
+
 def check_name(name: str) -> str:
     """Validate a new folder name."""
     name = (name or "").strip()
@@ -254,6 +283,7 @@ def image_info(full: str) -> dict:
         "mask": _mtime(mask_path(full)),
         "paint": _mtime(paint_path(full)),
         "shape": os.path.isfile(shape_path(full)),
+        "origin": read_origin(full),
     }
 
 
@@ -277,7 +307,8 @@ def _free_name(folder: str, stem: str, ext: str) -> str:
 
 
 def _sidecars(image_full: str) -> List[str]:
-    return [p for p in (mask_path(image_full), paint_path(image_full), shape_path(image_full)) if os.path.isfile(p)]
+    return [p for p in (mask_path(image_full), paint_path(image_full), shape_path(image_full), origin_path(image_full))
+            if os.path.isfile(p)]
 
 
 def _to_trash(paths: List[str]) -> None:
@@ -409,11 +440,14 @@ def save_upload(dir_rel: str, filename: str, data: bytes) -> str:
         # named by content: dropping the same image again reuses the file
         target = os.path.join(folder, f"{stem}_{hashlib.sha1(data).hexdigest()[:10]}{ext}")
         if os.path.isfile(target):
+            if not os.path.isfile(origin_path(target)):
+                write_origin(target, base)
             return to_rel(target)
     else:
         target = os.path.join(folder, _free_name(folder, stem, ext) + ext)
     with open(target, "wb") as f:
         f.write(data)
+    write_origin(target, base)
     return to_rel(target)
 
 
