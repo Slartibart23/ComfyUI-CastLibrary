@@ -202,6 +202,49 @@ function setupNode(node) {
     getMinHeight: () => 260,
   });
   uiWidget.serialize = false; // keep it out of widgets_values
+
+  // ------------------------------------------------------------ mute switch
+  // Muting uses ComfyUI's own node mode (the same as Ctrl+M), so a muted node
+  // is not run and the mode is saved with the workflow.
+  const MODE_ACTIVE = 0; // LiteGraph ALWAYS
+  const MODE_MUTED = 2;  // LiteGraph NEVER
+  const MODE_BYPASS = 4; // LiteGraph BYPASS
+  const muteRow = el("div", "display:flex;align-items:center;gap:8px;font:12px sans-serif;color:var(--input-text,#ddd);min-height:22px;cursor:pointer;user-select:none;");
+  muteRow.title = "Mute this node (same as Ctrl+M)";
+  const muteLabel = el("span", "flex:1 1 auto;");
+  const muteTrack = el("span", "position:relative;flex:0 0 auto;width:34px;height:18px;border-radius:9px;transition:background .15s;");
+  const muteKnob = el("span", "position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s;");
+  muteTrack.append(muteKnob);
+  muteRow.append(muteLabel, muteTrack);
+  for (const ev of ["pointerdown", "wheel", "keydown"]) muteRow.addEventListener(ev, (e) => e.stopPropagation());
+  muteRow.addEventListener("click", (e) => {
+    e.stopPropagation();
+    node.mode = node.mode === MODE_MUTED ? MODE_ACTIVE : MODE_MUTED;
+    syncMute();
+    app.graph?.setDirtyCanvas(true, true);
+  });
+  let lastMode = null;
+  function syncMute() {
+    lastMode = node.mode;
+    const active = node.mode === MODE_ACTIVE;
+    muteLabel.textContent = node.mode === MODE_MUTED ? "Muted" : node.mode === MODE_BYPASS ? "Bypassed" : "Active";
+    muteTrack.style.background = active ? "#00FF00" : "#555";
+    muteKnob.style.left = active ? "18px" : "2px";
+    // node colour follows the state: red when muted, green when active
+    const [color, bgcolor] = node.mode === MODE_MUTED ? ["#7a1a1a", "#5a1212"]
+      : active ? ["#1f7a1f", "#155015"] : [undefined, undefined];
+    node.color = color;
+    node.bgcolor = bgcolor;
+    node.setDirtyCanvas?.(true, true);
+  }
+  const muteWidget = node.addDOMWidget("cast_mute", "CastLibraryMute", muteRow, {
+    serialize: false,
+    hideOnZoom: false,
+  });
+  muteWidget.serialize = false;
+  node.widgets.splice(node.widgets.indexOf(muteWidget), 1);
+  node.widgets.unshift(muteWidget); // first row of the node
+  syncMute();
   setTimeout(() => {
     if (node.size[0] < 400 || node.size[1] < 680) {
       node.setSize([Math.max(node.size[0], 400), Math.max(node.size[1], 680)]);
@@ -1042,6 +1085,7 @@ function setupNode(node) {
   let lastLook = "";
   const timer = setInterval(() => {
     if (!node.graph) return;
+    if (node.mode !== lastMode) syncMute(); // also follows Ctrl+M and loaded workflows
     hideDefaultPreview();
     watchNodeImages();
     const changed = syncFromWidget();
