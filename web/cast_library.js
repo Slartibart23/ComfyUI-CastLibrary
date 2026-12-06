@@ -235,6 +235,13 @@ function setupNode(node) {
       : active ? ["#1f7a1f", "#155015"] : [undefined, undefined];
     node.color = color;
     node.bgcolor = bgcolor;
+    // the text field only counts while the node runs: grey it out otherwise
+    const textEl = textWidget?.inputEl || textWidget?.element;
+    if (textEl) {
+      textEl.readOnly = !active;
+      textEl.style.opacity = active ? "" : "0.4";
+      textEl.title = active ? "" : "Ignored while the node is muted or bypassed";
+    }
     node.setDirtyCanvas?.(true, true);
   }
   const muteWidget = node.addDOMWidget("cast_mute", "CastLibraryMute", muteRow, {
@@ -244,10 +251,16 @@ function setupNode(node) {
   muteWidget.serialize = false;
   node.widgets.splice(node.widgets.indexOf(muteWidget), 1);
   node.widgets.unshift(muteWidget); // first row of the node
+  // free text for the "text" output: below the preview, as the last row
+  const textWidget = W("text");
+  if (textWidget) {
+    node.widgets.splice(node.widgets.indexOf(textWidget), 1);
+    node.widgets.push(textWidget);
+  }
   syncMute();
   setTimeout(() => {
-    if (node.size[0] < 400 || node.size[1] < 680) {
-      node.setSize([Math.max(node.size[0], 400), Math.max(node.size[1], 680)]);
+    if (node.size[0] < 400 || node.size[1] < 760) {
+      node.setSize([Math.max(node.size[0], 400), Math.max(node.size[1], 760)]);
     }
   }, 0);
 

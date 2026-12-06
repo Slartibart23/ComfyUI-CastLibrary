@@ -10,6 +10,7 @@ gallery and get it into your workflow as **image + mask** with optional crop and
 
 | Control | What it does |
 | --- | --- |
+| Active / Muted switch | At the top of the node. Mutes the node (the same as Ctrl+M): a muted node is not run and outputs nothing. The node turns green when active and red when muted |
 | Folder dropdown | The folder for the gallery and for uploads |
 | 🖼 Gallery | Opens the library window (see below). Click an image to use it |
 | ⬆ | Upload images into the selected folder. You can also drop files onto the node |
@@ -22,9 +23,12 @@ gallery and get it into your workflow as **image + mask** with optional crop and
 | mask_source | **MaskEditor**: the mask painted with the *Mask Editor* button (or right-click → Open in MaskEditor), stored with the library image; without one the image's alpha channel. **rectangle**: drag a rectangle in the preview; the ratio menu next to it keeps it at Free, 1:1, 2:3, 3:4, 9:16, 3:2, 4:3 or 16:9 (choosing a ratio adapts an existing rectangle). **freehand**: paint the area to keep (brush, lasso, eraser); outside it the image is filled with `fill_color` |
 | crop_to_mask | **on** (default): image and mask are cut to the bounding box of the mask, like KJNodes *Image Crop By Mask*, before the size limit and the resize. Without a mask nothing is cropped. In MaskEditor mode the preview shows the crop as a dashed frame. **off**: full image |
 | compose | **on**: the node outputs a composition of several images instead (see below), **🧩 Compose** opens the composer. **off** (default): one image |
+| text | Text field at the bottom of the node for any text, e.g. a prompt or a note that belongs to the image. It comes out unchanged at the `text` output; empty gives an empty text. While the node is muted the field is greyed out and ignored |
 
 **Outputs:** `image`, `mask`, `width`, `height`, `filename` (without extension),
-`folder` (folder of the image, e.g. `PERSONS/Anna/Face`) and `folder_name` (`Face`).
+`folder` (folder of the image, e.g. `PERSONS/Anna/Face`), `folder_name` (`Face`) and
+`text` (the text field). The `text` output is optional: leave it unconnected if you do not
+need it.
 
 **Maximum size:** if the longest side of an image is larger than 2048 px, the node
 scales image and mask down proportionally so that the longest side is 2048 px (after the

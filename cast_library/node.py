@@ -121,11 +121,22 @@ class CastLibraryLoadImage:
                     },
                 ),
                 "compose_data": ("STRING", {"default": "", "tooltip": "Written by the composer window"}),
+                "text": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "multiline": True,
+                        "dynamicPrompts": False,
+                        "placeholder": "Any text for the 'text' output (optional)",
+                        "tooltip": "Free text, passed on unchanged at the 'text' output. Ignored while the "
+                                   "node is muted (then the node outputs nothing)",
+                    },
+                ),
             }
         }
 
-    RETURN_TYPES = ("IMAGE", "MASK", "INT", "INT", "STRING", "STRING", "STRING")
-    RETURN_NAMES = ("image", "mask", "width", "height", "filename", "folder", "folder_name")
+    RETURN_TYPES = ("IMAGE", "MASK", "INT", "INT", "STRING", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("image", "mask", "width", "height", "filename", "folder", "folder_name", "text")
     OUTPUT_TOOLTIPS = (
         "The library image (resized if enabled)",
         "Mask from mask_source",
@@ -134,6 +145,7 @@ class CastLibraryLoadImage:
         "File name without extension",
         "Folder of the image inside the library, e.g. 'PERSONS/Anna/Face'",
         "Name of that folder, e.g. 'Face'",
+        "The text from the node's text field",
     )
     FUNCTION = "load_image"
     CATEGORY = "Cast Library"
@@ -405,7 +417,7 @@ class CastLibraryLoadImage:
 
     def load_image(self, library_image, resize, width, height, keep_proportion, divisible_by,
                    upscale_method, mask_source="MaskEditor", fill_color="yellow", crop_data="", crop_to_mask=True,
-                   compose=False, compose_data=""):
+                   compose=False, compose_data="", text=""):
         if compose:
             out_image, paths = self._compose(compose_data)
             _, img_h, img_w, _ = out_image.shape
@@ -427,7 +439,7 @@ class CastLibraryLoadImage:
         else:
             _, final_h, final_w, _ = out_image.shape
 
-        return out_image, out_mask, final_w, final_h, filename_stem, folder, folder_name
+        return out_image, out_mask, final_w, final_h, filename_stem, folder, folder_name, text or ""
 
     def _load_single(self, library_image, mask_source, fill_color, crop_data, crop_to_mask):
         image_path = lib.image_file(library_image)

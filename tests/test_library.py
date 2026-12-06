@@ -250,8 +250,10 @@ class LibraryTest(unittest.TestCase):
             ],
         }
         node = CastLibraryLoadImage()
-        img, mask, w, h, fname, folder, folder_name = node.load_image(
-            "", False, 512, 512, False, 32, "lanczos", compose=True, compose_data=json.dumps(comp))
+        img, mask, w, h, fname, folder, folder_name, text = node.load_image(
+            "", False, 512, 512, False, 32, "lanczos", compose=True, compose_data=json.dumps(comp),
+            text="two\nlines")
+        self.assertEqual(text, "two\nlines")
         self.assertEqual((tuple(img.shape), w, h), ((1, 200, 400, 3), 400, 200))
         px = lambda x, y: [round(float(v), 2) for v in img[0, y, x]]
         self.assertEqual(px(50, 100), [1.0, 0.0, 0.0])     # red
@@ -370,8 +372,9 @@ class LibraryTest(unittest.TestCase):
             from cast_library.node import CastLibraryLoadImage
         except Exception as e:
             self.skipTest(f"node import failed: {e}")
-        img, mask, w, h, fname, folder, folder_name = CastLibraryLoadImage().load_image(
+        img, mask, w, h, fname, folder, folder_name, text = CastLibraryLoadImage().load_image(
             a, False, 512, 512, False, 32, "lanczos")
+        self.assertEqual(text, "")
         self.assertEqual((w, h, folder, folder_name), (64, 48, "", ""))
         self.assertTrue(fname.startswith("photo_"))
 
@@ -404,8 +407,9 @@ class LibraryTest(unittest.TestCase):
         self.assertIs(CastLibraryLoadImage.VALIDATE_INPUTS(library_image=rel), True)
         self.assertIsInstance(CastLibraryLoadImage.VALIDATE_INPUTS(library_image=""), str)
 
-        img, mask, w, h, fname, folder, folder_name = node.load_image(rel, False, 512, 512, False, 32, "lanczos",
-                                                             crop_to_mask=False)
+        img, mask, w, h, fname, folder, folder_name, text = node.load_image(
+            rel, False, 512, 512, False, 32, "lanczos", crop_to_mask=False, text="Anna, smiling")
+        self.assertEqual(text, "Anna, smiling")
         self.assertEqual(tuple(img.shape), (1, 40, 50, 3))
         self.assertEqual((w, h, fname, folder, folder_name), (50, 40, "body", "PERSONS/Tom/Body", "Body"))
         self.assertEqual(float(mask[0, :, :25].min()), 1.0)
