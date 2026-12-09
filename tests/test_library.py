@@ -361,6 +361,9 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(lib.describe(a), ("", ""))
         self.assertEqual(lib.image_info(full)["path"], a)
         self.assertTrue(os.path.isfile(lib.thumbnail(a)))
+        # the node steps through the temp folder with ◀ ▶ (list in gallery order, no sidecars)
+        self.assertEqual(sorted(i["path"] for i in lib.list_images("@drop")), sorted([a, b]))
+        self.assertEqual(lib.folder_dir("@drop"), os.path.dirname(full))
         # not part of the library tree, and cannot be managed as a folder
         names = [c["name"] for c in lib.tree()["tree"]["children"]]
         self.assertNotIn("@drop", names)

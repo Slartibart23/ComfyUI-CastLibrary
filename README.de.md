@@ -20,6 +20,9 @@ skaliert) in den Workflow.
 | Original: … 📋 | Ursprünglicher Dateiname eines hochgeladenen oder per Drag & Drop eingefügten Bildes, zum Markieren oder Kopieren (Browser geben den Ordner einer Datei nicht weiter) |
 | ＋ | Neuer Unterordner im gewählten Ordner |
 | 💾 Drop: save / ⏳ Drop: temp | Was mit Bildern passiert, die auf die Node gezogen werden. **save** (aus): Sie werden im gewählten Ordner gespeichert. **temp** (an): Sie werden verwendet, ohne sie in der Bibliothek zu speichern (abgelegt in `input/cast_library_drops`, dasselbe Bild wird beim erneuten Reinziehen wiederverwendet). Im Compose-Modus kommen reingezogene Bilder in die Komposition |
+| 📂 Temp | Erscheint bei *Drop: temp*: öffnet `input/cast_library_drops` im Explorer |
+| ◀ Dateiname 3 / 12 ▶ | Über der Vorschau: blättert zum vorigen / nächsten Bild des Ordners aus der Ordner-Auswahl (Reihenfolge wie in der Galerie, nach dem letzten kommt das erste). Ist ein Temp-Bild geladen, wird im Temp-Ordner geblättert. Nur bei einem Einzelbild und aktiver Node |
+| ⛶ | Zeigt das Bild groß (oder Doppelklick auf die Vorschau im MaskEditor-Modus). Dort blättern ◀ ▶ oder die Pfeiltasten ebenfalls durch den Ordner, Esc schließt |
 | resize, width, height, keep_proportion, divisible_by, upscale_method | Optionales Skalieren wie bei *Load & Resize Image + Filename* |
 | mask_source | **MaskEditor**: die mit dem Button *Mask Editor* (oder Rechtsklick → Open in MaskEditor) gemalte Maske, gespeichert beim Bild in der Bibliothek; ohne Maske der Alphakanal des Bildes. **rectangle**: Rechteck in der Vorschau aufziehen; das Menü daneben hält das Seitenverhältnis fest: Free, 1:1, 2:3, 3:4, 9:16, 3:2, 4:3 oder 16:9 (bei der Auswahl wird ein vorhandenes Rechteck angepasst). **freehand**: den zu behaltenden Bereich malen (Pinsel, Lasso, Radierer), außerhalb wird mit `fill_color` gefüllt |
 | crop_to_mask | **on** (Standard): Bild und Maske werden auf das umschließende Rechteck der Maske zugeschnitten, wie mit KJNodes *Image Crop By Mask*, vor Größenbegrenzung und Resize. Ohne Maske wird nichts zugeschnitten. Im MaskEditor-Modus zeigt die Vorschau den Zuschnitt als gestrichelten Rahmen. **off**: ganzes Bild |
@@ -29,6 +32,11 @@ skaliert) in den Workflow.
 **Ausgänge:** `image`, `mask`, `width`, `height`, `filename` (ohne Endung),
 `folder` (Ordner des Bildes, z. B. `PERSONS/Anna/Face`), `folder_name` (`Face`) und
 `text` (das Textfeld). Der Ausgang `text` ist optional und kann unverbunden bleiben.
+
+Einstellungen ohne Wirkung werden ausgeblendet, damit die Vorschau mehr Platz hat: die
+Resize-Werte, solange `resize` aus ist, `fill_color` außerhalb von freehand, und
+`mask_source`, `fill_color` und `crop_to_mask` im Compose-Modus. Eine Einstellung mit
+angeschlossener Verbindung bleibt sichtbar.
 
 **Maximale Größe:** Ist die längste Seite eines Bildes größer als 2048 px, skaliert die
 Node Bild und Maske proportional herunter, sodass die längste Seite 2048 px hat (nach dem

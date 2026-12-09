@@ -5,7 +5,7 @@
 import {
   el, notify, getJSON, postJSON, libUrl, dirOf, baseOf, folderLabel, hasFiles, button,
   getTree, onTreeChange, flattenTree, onPathsMoved, uploadFiles, pickFiles, openInExplorer,
-  newFolderDialog, openGallery,
+  newFolderDialog, openGallery, modal, isTopOverlay,
 } from "./cast_library_ui.js";
 import { openComposer, parseComposition, renderComposition, appendLayers } from "./cast_library_compose.js";
 
@@ -110,25 +110,36 @@ function setupNode(node) {
   // without saving them in the library ("@drop/..." in input/cast_library_drops)
   const dropTemp = () => !!node.properties.castDropTemp;
   const bDrop = button("", "", () => { node.properties.castDropTemp = !dropTemp(); renderDropButton(); });
+  const bTemp = button("📂 Temp", "Open the folder of the images used without saving them (input/cast_library_drops)",
+    () => openInExplorer("@drop"), "background:#8a6414;");
   function renderDropButton() {
     bDrop.textContent = dropTemp() ? "⏳ Drop: temp" : "💾 Drop: save";
     bDrop.title = dropTemp()
       ? "On: images dropped on the node are used without saving them in the library"
       : "Off: images dropped on the node are saved in the selected folder";
     bDrop.style.background = dropTemp() ? "#8a6414" : "#333";
+    bTemp.style.display = dropTemp() ? "" : "none";
   }
   renderDropButton();
-  pickRow.append(folderSelect, bGallery, bCompose, bUpload, bExplorer, bNew, bDrop);
+  pickRow.append(folderSelect, bGallery, bCompose, bUpload, bExplorer, bNew, bDrop, bTemp);
 
   const bar = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:12px sans-serif;color:var(--input-text,#ddd);min-height:22px;");
   const info = el("div", "font:11px sans-serif;color:var(--descrip-text,#999);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;");
+  // ◀ file name  3 / 12 ▶ ⛶ : step through the images of the folder
+  const navRow = el("div", "display:flex;align-items:center;gap:4px;font:12px sans-serif;color:var(--input-text,#ddd);min-height:22px;");
+  const bPrev = button("◀", "Previous image in the folder", () => step(-1));
+  const bNext = button("▶", "Next image in the folder", () => step(1));
+  const navName = el("span", "flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;");
+  const navCount = el("span", "flex:0 0 auto;font:11px sans-serif;color:var(--descrip-text,#999);");
+  const bLarge = button("⛶", "Show the image large (or double-click the preview)", () => openLargeView());
+  navRow.append(bPrev, navName, navCount, bNext, bLarge);
   const canvasBox = el("div", "position:relative;flex:1 1 auto;min-height:80px;");
   const canvas = el("canvas", "position:absolute;inset:0;width:100%;height:100%;touch-action:none;");
   canvasBox.appendChild(canvas);
   const dropHint = el("div",
     "position:absolute;inset:0;border:2px dashed #4af;border-radius:6px;background:rgba(40,110,180,0.25);display:none;" +
     "align-items:center;justify-content:center;text-align:center;font:13px sans-serif;color:#fff;pointer-events:none;");
-  wrapper.append(pickRow, bar, info, canvasBox, dropHint);
+  wrapper.append(pickRow, bar, info, navRow, canvasBox, dropHint);
 
   const tools = { brush: null, lasso: null, erase: null };
   let tool = node.properties.castTool || "brush";
@@ -209,7 +220,8 @@ function setupNode(node) {
   const MODE_ACTIVE = 0; // LiteGraph ALWAYS
   const MODE_MUTED = 2;  // LiteGraph NEVER
   const MODE_BYPASS = 4; // LiteGraph BYPASS
-  const muteRow = el("div", "display:flex;align-items:center;gap:8px;font:12px sans-serif;color:var(--input-text,#ddd);min-height:22px;cursor:pointer;user-select:none;");
+  // inset like the label and value of the widget rows below
+  const muteRow = el("div", "display:flex;align-items:center;gap:8px;height:100%;box-sizing:border-box;padding:0 17px 0 31px;font:12px sans-serif;color:var(--input-text,#ddd);cursor:pointer;user-select:none;");
   muteRow.title = "Mute this node (same as Ctrl+M)";
   const muteLabel = el("span", "flex:1 1 auto;");
   const muteTrack = el("span", "position:relative;flex:0 0 auto;width:34px;height:18px;border-radius:9px;transition:background .15s;");
@@ -221,6 +233,7 @@ function setupNode(node) {
     e.stopPropagation();
     node.mode = node.mode === MODE_MUTED ? MODE_ACTIVE : MODE_MUTED;
     syncMute();
+    draw();
     app.graph?.setDirtyCanvas(true, true);
   });
   let lastMode = null;
@@ -247,6 +260,9 @@ function setupNode(node) {
   const muteWidget = node.addDOMWidget("cast_mute", "CastLibraryMute", muteRow, {
     serialize: false,
     hideOnZoom: false,
+    margin: 2, // own inset (padding) instead of the default 10 px on every side
+    getMinHeight: () => 28, // one line; the rest of the node goes to the preview
+    getMaxHeight: () => 28,
   });
   muteWidget.serialize = false;
   node.widgets.splice(node.widgets.indexOf(muteWidget), 1);
@@ -256,11 +272,13 @@ function setupNode(node) {
   if (textWidget) {
     node.widgets.splice(node.widgets.indexOf(textWidget), 1);
     node.widgets.push(textWidget);
+    // a few lines are enough; the room of a taller node goes to the preview
+    if (textWidget.options) textWidget.options.getMaxHeight = () => 80;
   }
   syncMute();
   setTimeout(() => {
-    if (node.size[0] < 400 || node.size[1] < 760) {
-      node.setSize([Math.max(node.size[0], 400), Math.max(node.size[1], 760)]);
+    if (node.size[0] < 420 || node.size[1] < 860) {
+      node.setSize([Math.max(node.size[0], 420), Math.max(node.size[1], 860)]);
     }
   }, 0);
 
@@ -277,6 +295,10 @@ function setupNode(node) {
   let loadToken = 0;
   let wantedPath = null;    // path of the latest load request
   let singleInfo = "";      // info line for the single image
+  let navLabel = "";        // file name line above the preview
+  let navList = [];         // images of the folder shown by ◀ ▶
+  let navDir = null;
+  let navToken = 0;
   let composeInfo = "";     // info line for the composition
   let composeCanvas = null; // rendered preview of the composition
   let composeToken = 0;
@@ -312,6 +334,7 @@ function setupNode(node) {
       folderSelect.appendChild(Object.assign(el("option", null, `${dir} (missing)`), { value: dir }));
     }
     folderSelect.value = dir;
+    refreshNav();
   }
 
   folderSelect.addEventListener("change", () => setDir(folderSelect.value));
@@ -324,7 +347,7 @@ function setupNode(node) {
     }
     renderSelects();
   }
-  const offTree = onTreeChange((t) => { tree = t; renderSelects(); });
+  const offTree = onTreeChange((t) => { tree = t; renderSelects(); refreshNav(true); });
   // images or folders were moved / renamed in a gallery: follow them
   const offMoved = onPathsMoved((remap) => {
     const path = pathWidget.value && remap(pathWidget.value);
@@ -403,6 +426,107 @@ function setupNode(node) {
     });
   }
 
+  // ------------------------------------------------- ◀ ▶ through the folder
+  // the folder of the dropdown; while a temp drop is loaded the temp folder
+  const navFolder = () => ((pathWidget.value || "").startsWith("@drop/") ? "@drop" : currentDir());
+  const navIndex = () => navList.findIndex((i) => i.path === pathWidget.value);
+
+  async function refreshNav(force = false) {
+    const dir = navFolder();
+    if (!force && dir === navDir) return renderNav();
+    navDir = dir;
+    const token = ++navToken;
+    try {
+      const res = await getJSON("/images", { dir });
+      if (token !== navToken) return;
+      navList = res.images || [];
+    } catch {
+      if (token !== navToken) return;
+      navList = [];
+    }
+    renderNav();
+  }
+
+  function renderNav() {
+    const n = navList.length, i = navIndex();
+    navCount.textContent = n ? `${i >= 0 ? i + 1 : "–"} / ${n}` : "0 / 0";
+    const can = n > 1 || (n === 1 && i < 0);
+    for (const b of [bPrev, bNext]) { b.disabled = !can; b.style.opacity = can ? "" : "0.4"; }
+    navName.textContent = navLabel;
+    navName.title = pathWidget.value || "";
+    largeView?.render();
+  }
+
+  async function step(d) {
+    if (node.mode !== MODE_ACTIVE || composing()) return;
+    await refreshNav();
+    const n = navList.length;
+    if (!n) return;
+    const i = navIndex();
+    const j = i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n;
+    if (j !== i) await pick(navList[j].path);
+  }
+
+  // ------------------------------------------------------- large view
+  let largeView = null;
+  function openLargeView() {
+    if (composing() || !current?.path || !img) { notify("Pick an image first."); return; }
+    if (largeView) return;
+    const { overlay, panel } = modal("width:94vw;height:94vh;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;");
+    const head = el("div", "display:flex;align-items:center;gap:6px;");
+    const prev = button("◀", "Previous image (←)", () => step(-1));
+    const next = button("▶", "Next image (→)", () => step(1));
+    const title = el("span", "flex:1 1 auto;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;");
+    const count = el("span", "font:12px sans-serif;color:#999;");
+    const close = button("✕", "Close (Esc)", () => done());
+    head.append(prev, title, count, next, close);
+    const stage = el("div", "position:relative;flex:1 1 auto;min-height:0;");
+    const c = el("canvas", "position:absolute;inset:0;width:100%;height:100%;");
+    stage.append(c);
+    panel.append(head, stage);
+    const render = () => {
+      const stepping = node.mode === MODE_ACTIVE;
+      prev.style.display = next.style.display = stepping ? "" : "none";
+      title.textContent = navLabel;
+      count.textContent = stepping ? navCount.textContent : "";
+      const dpr = window.devicePixelRatio || 1;
+      const cw = c.clientWidth, ch = c.clientHeight;
+      if (!cw || !ch) return;
+      c.width = Math.round(cw * dpr);
+      c.height = Math.round(ch * dpr);
+      const ctx = c.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      if (!img) return;
+      const s = Math.min(cw / img.naturalWidth, ch / img.naturalHeight);
+      const w = img.naturalWidth * s, h = img.naturalHeight * s;
+      const x = (cw - w) / 2, y = (ch - h) / 2;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, x, y, w, h);
+      if (paintLayer) ctx.drawImage(paintLayer, x, y, w, h);
+    };
+    const ro = new ResizeObserver(render);
+    ro.observe(stage);
+    const onKey = (e) => {
+      if (!isTopOverlay(overlay)) return;
+      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); done(); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.stopPropagation(); e.preventDefault();
+        step(e.key === "ArrowLeft" ? -1 : 1);
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    overlay.addEventListener("pointerdown", (e) => { if (e.target === overlay) done(); });
+    function done() {
+      ro.disconnect();
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+      largeView = null;
+    }
+    largeView = { render };
+    render();
+  }
+
   async function handleUpload(files, dropped = false) {
     if (!files?.length) return;
     try {
@@ -432,6 +556,7 @@ function setupNode(node) {
       current = null; img = null; maskOverlay = null; paintLayer = null; meRef = null;
       message = "No image – click 🖼 Gallery";
       singleInfo = "";
+      navLabel = "No image";
       setNodeImages(null);
       draw();
       return;
@@ -456,6 +581,7 @@ function setupNode(node) {
       const scaled = ow !== img.naturalWidth ? `  → ${ow}×${oh}` : "";
       const where = path.startsWith("@drop/") ? `⏳ not saved in the library › ${baseOf(path)}` : path.replaceAll("/", " › ");
       singleInfo = `${where}  ${img.naturalWidth}×${img.naturalHeight}${scaled}`;
+      navLabel = `${path.startsWith("@drop/") ? "⏳ " : ""}${baseOf(path)}  ${img.naturalWidth}×${img.naturalHeight}${scaled}`;
       info.title = path;
       await loadMaskOverlay(token);
       await loadPaintLayer(token);
@@ -466,8 +592,10 @@ function setupNode(node) {
       img = null; maskOverlay = null; paintLayer = null;
       message = String(e.message || e);
       singleInfo = path;
+      navLabel = `${baseOf(path)}: ${message}`;
       setNodeImages(null);
     }
+    refreshNav(); // the image may come from another folder (temp drop, set from outside)
     draw();
   }
 
@@ -786,6 +914,12 @@ function setupNode(node) {
     bar.style.display = comp ? "none" : "flex";
     bCompose.style.display = comp ? "" : "none";
     info.textContent = comp ? composeInfo : singleInfo;
+    // ◀ ▶ only for a single image of an active node; otherwise the info line
+    const nav = !comp && node.mode === MODE_ACTIVE;
+    navRow.style.display = nav ? "flex" : "none";
+    info.style.display = nav ? "none" : "";
+    bLarge.style.display = img ? "" : "none";
+    if (!comp) renderNav();
     if (comp) {
       drawComposition();
       return;
@@ -1040,6 +1174,13 @@ function setupNode(node) {
   canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("pointerleave", () => { hover = null; if (!drag) draw(); });
 
+  canvas.addEventListener("dblclick", (e) => {
+    if (composing() || mode() === "rectangle" || mode() === "freehand") return;
+    e.preventDefault();
+    e.stopPropagation();
+    openLargeView();
+  });
+
   // right-click on the preview opens the node menu (with "Open in MaskEditor")
   canvasBox.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -1098,7 +1239,8 @@ function setupNode(node) {
   let lastLook = "";
   const timer = setInterval(() => {
     if (!node.graph) return;
-    if (node.mode !== lastMode) syncMute(); // also follows Ctrl+M and loaded workflows
+    if (node.mode !== lastMode) { syncMute(); draw(); } // also follows Ctrl+M and loaded workflows
+    syncWidgetVisibility();
     hideDefaultPreview();
     watchNodeImages();
     const changed = syncFromWidget();
@@ -1117,9 +1259,31 @@ function setupNode(node) {
   // files may have been changed in Explorer meanwhile
   const onFocus = () => {
     refreshTree(true);
+    refreshNav(true);
     if (current?.path) loadCurrent(true);
   };
   window.addEventListener("focus", onFocus);
+
+  // settings without effect are hidden, so the preview gets the room:
+  // the resize values while resize is off, fill_color outside freehand,
+  // the single-image settings in compose mode (never a widget with a link)
+  const RESIZE_WIDGETS = ["width", "height", "keep_proportion", "divisible_by", "upscale_method"];
+  function syncWidgetVisibility() {
+    const comp = composing();
+    const resize = !!W("resize")?.value;
+    const show = { mask_source: !comp, crop_to_mask: !comp, fill_color: !comp && mode() === "freehand" };
+    for (const name of RESIZE_WIDGETS) show[name] = resize;
+    let changed = false;
+    for (const [name, visible] of Object.entries(show)) {
+      const w = W(name);
+      if (!w) continue;
+      const linked = node.inputs?.some((i) => i.widget?.name === name && i.link != null);
+      const hide = !visible && !linked;
+      if (!!w.hidden !== hide) { w.hidden = hide; changed = true; }
+    }
+    if (changed) node.setDirtyCanvas?.(true, true);
+  }
+  syncWidgetVisibility();
 
   const onConfigure = node.onConfigure;
   node.onConfigure = function () {
@@ -1133,6 +1297,7 @@ function setupNode(node) {
     if (pathWidget.value && !pathWidget.value.startsWith("@drop/")) node.properties.castDir = dirOf(pathWidget.value);
     renderSelects();
     renderDropButton();
+    syncWidgetVisibility();
     ratioSelect.value = RECT_RATIOS.some(([k]) => k === node.properties.castRectRatio) ? node.properties.castRectRatio : "free";
     return r;
   };

@@ -19,6 +19,9 @@ gallery and get it into your workflow as **image + mask** with optional crop and
 | Original: … 📋 | Original file name of an uploaded or dropped image, to select or copy (browsers do not pass on the folder a file came from) |
 | ＋ | New folder inside the selected folder |
 | 💾 Drop: save / ⏳ Drop: temp | What happens to images dropped onto the node. **save** (off): they are stored in the selected folder. **temp** (on): they are used without saving them in the library (kept in `input/cast_library_drops`, the same image dropped again is reused). In compose mode dropped images are added to the composition |
+| 📂 Temp | Shown with *Drop: temp*: opens `input/cast_library_drops` in Explorer |
+| ◀ file name 3 / 12 ▶ | Above the preview: steps to the previous / next image of the folder in the dropdown (in gallery order, after the last comes the first). While a temp image is loaded it steps through the temp folder. Only for a single image of an active node |
+| ⛶ | Shows the image large (or double-click the preview in MaskEditor mode). ◀ ▶ or the arrow keys step through the folder there too, Esc closes |
 | resize, width, height, keep_proportion, divisible_by, upscale_method | Optional resize, same as *Load & Resize Image + Filename* |
 | mask_source | **MaskEditor**: the mask painted with the *Mask Editor* button (or right-click → Open in MaskEditor), stored with the library image; without one the image's alpha channel. **rectangle**: drag a rectangle in the preview; the ratio menu next to it keeps it at Free, 1:1, 2:3, 3:4, 9:16, 3:2, 4:3 or 16:9 (choosing a ratio adapts an existing rectangle). **freehand**: paint the area to keep (brush, lasso, eraser); outside it the image is filled with `fill_color` |
 | crop_to_mask | **on** (default): image and mask are cut to the bounding box of the mask, like KJNodes *Image Crop By Mask*, before the size limit and the resize. Without a mask nothing is cropped. In MaskEditor mode the preview shows the crop as a dashed frame. **off**: full image |
@@ -29,6 +32,10 @@ gallery and get it into your workflow as **image + mask** with optional crop and
 `folder` (folder of the image, e.g. `PERSONS/Anna/Face`), `folder_name` (`Face`) and
 `text` (the text field). The `text` output is optional: leave it unconnected if you do not
 need it.
+
+Settings without effect are hidden to give the preview more room: the resize values
+while `resize` is off, `fill_color` outside freehand, and `mask_source`, `fill_color`
+and `crop_to_mask` in compose mode. A setting with a link connected stays visible.
 
 **Maximum size:** if the longest side of an image is larger than 2048 px, the node
 scales image and mask down proportionally so that the longest side is 2048 px (after the
