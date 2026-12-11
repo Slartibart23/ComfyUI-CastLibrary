@@ -313,12 +313,22 @@ class CastLibraryLoadImage:
     def _compose(cls, compose_data: str):
         """Render the composition; returns (image tensor, list of layer paths)."""
         data = cls._parse_compose(compose_data)
+        image, paths = cls.render_composition(data)
+        return torch.from_numpy(image).unsqueeze(0), paths
+
+    @classmethod
+    def render_composition(cls, data: dict, long_side: Optional[int] = None):
+        """
+        Render a composition to (H, W, 3 floats, list of layer paths).
+        long_side None: canvas size, at most MAX_SIDE; otherwise the longest side
+        is exactly long_side (scaled up or down).
+        """
         layers = [l for l in data.get("layers") or [] if isinstance(l, dict) and l.get("path")]
         if not layers:
             raise ValueError("compose is on but the composition is empty: open Compose in the node and add images.")
         canvas = data.get("canvas") or {}
         cw, ch = max(1, int(canvas.get("w", 1024))), max(1, int(canvas.get("h", 1024)))
-        scale = min(1.0, MAX_SIDE / max(cw, ch))
+        scale = long_side / max(cw, ch) if long_side else min(1.0, MAX_SIDE / max(cw, ch))
         out_w, out_h = max(1, round(cw * scale)), max(1, round(ch * scale))
 
         background = data.get("background") or {}
@@ -351,7 +361,7 @@ class CastLibraryLoadImage:
 
         image = np.asarray(out.convert("RGB"), dtype=np.float32) / 255.0
         image = cls._apply_paint(image, data.get("paint") or [], scale)
-        return torch.from_numpy(image).unsqueeze(0), [l["path"] for l in layers]
+        return image, [l["path"] for l in layers]
 
     @staticmethod
     def _apply_paint(image: np.ndarray, strokes, scale: float) -> np.ndarray:

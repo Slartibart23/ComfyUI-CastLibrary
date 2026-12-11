@@ -50,6 +50,9 @@ with a solid colour. That colour becomes part of the output image, in every
 With `compose` on, **🧩 Compose** (or a click on the preview) opens the composer:
 
 * **＋ Add images** opens the gallery; every click adds an image, from any folder.
+* **Drag & drop:** image files dragged from the Explorer into the composer are added where
+  you drop them. They are kept outside the library in `input/cast_library_drops/Temp_Compose`
+  (the same image dropped again is reused) and survive a ComfyUI restart.
 * **Arrange** like *Stitch Images*: **Row** (same height side by side), **Column** (same
   width stacked) or **Grid**, with **Spacing** between the images. The gaps show the
   background.
@@ -63,6 +66,9 @@ With `compose` on, **🧩 Compose** (or a click on the preview) opens the compos
   an outline), **Eraser** (removes paint only), **Pipette** (takes a colour from the
   composition), with size, opacity and hardness (soft edges), **Undo** and **Clear**. The
   paint belongs to the canvas, not to an image: arrange first, then paint.
+* **💾 Save JPG** saves the composition as it is in the window as a JPG (quality 95) with
+  its longest side at exactly 2048 px (smaller canvases are scaled up) in the library
+  folder `#Temp_Compose`, named `compose_<date>_<time>.jpg`. Nothing is overwritten.
 
 The composition is rendered from the original files (with colour painted in the
 MaskEditor and transparency of PNG cut-outs) plus the paint, its longest side is at most 2048 px, and

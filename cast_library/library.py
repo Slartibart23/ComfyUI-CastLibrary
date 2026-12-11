@@ -55,6 +55,12 @@ MASK_EDITOR_SUBFOLDER = "cast_library"
 # input/cast_library_drops and are addressed as "@drop/<file>"
 DROP_PREFIX = "@drop"
 DROPS_SUBFOLDER = "cast_library_drops"
+# images dropped into the composer window: input/cast_library_drops/Temp_Compose
+COMPOSE_DROP_DIR = DROP_PREFIX + "/Temp_Compose"
+# compositions saved with "Save JPG" in the composer: library folder #Temp_Compose
+COMPOSE_SAVE_FOLDER = "#Temp_Compose"
+COMPOSE_SAVE_SIDE = 2048    # longest side of a saved composition
+COMPOSE_SAVE_QUALITY = 95   # JPEG quality
 
 _INVALID_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _CLIPSPACE_PAINTED = re.compile(r"^clipspace-painted-masked-(\d+)\.png$")
@@ -421,6 +427,8 @@ def delete_images(rels: List[str]) -> None:
 
 def save_upload(dir_rel: str, filename: str, data: bytes) -> str:
     """Store an uploaded image in a library folder; never overwrites. Returns the relative path."""
+    if is_dropped(dir_rel):
+        os.makedirs(resolve(dir_rel), exist_ok=True)  # e.g. @drop/Temp_Compose on first use
     folder = folder_dir(dir_rel)
     base = os.path.basename((filename or "").replace("\\", "/")).strip()
     stem, ext = os.path.splitext(base)
@@ -448,6 +456,16 @@ def save_upload(dir_rel: str, filename: str, data: bytes) -> str:
     with open(target, "wb") as f:
         f.write(data)
     write_origin(target, base)
+    return to_rel(target)
+
+
+def save_composition(image: Image.Image) -> str:
+    """Store a rendered composition as JPEG in #Temp_Compose; never overwrites. Returns the relative path."""
+    folder = os.path.join(ensure_root(), COMPOSE_SAVE_FOLDER)
+    os.makedirs(folder, exist_ok=True)
+    stem = _free_name(folder, time.strftime("compose_%Y-%m-%d_%H%M%S"), ".jpg")
+    target = os.path.join(folder, stem + ".jpg")
+    image.convert("RGB").save(target, "JPEG", quality=COMPOSE_SAVE_QUALITY, subsampling=0, optimize=True)
     return to_rel(target)
 
 

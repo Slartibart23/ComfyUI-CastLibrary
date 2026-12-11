@@ -4,9 +4,13 @@
 // The layout is stored as JSON in the node's compose_data widget (canvas
 // pixels, crops relative to the image; paint strokes in canvas pixels).
 
-import { el, notify, getJSON, libUrl, baseOf, button, openGallery, modal, isTopOverlay } from "./cast_library_ui.js";
+import {
+  el, notify, getJSON, postJSON, libUrl, baseOf, button, openGallery, modal, isTopOverlay,
+  hasFiles, uploadFiles, getTree,
+} from "./cast_library_ui.js";
 
 const MAX_SIDE = 2048; // same as MAX_SIDE in node.py
+const DROP_DIR = "@drop/Temp_Compose"; // files dropped into the composer (input/cast_library_drops/Temp_Compose)
 const HANDLE = 8;
 const PRESETS = { "1:1": 1, "3:4": 3 / 4, "4:3": 4 / 3, "16:9": 16 / 9, "9:16": 9 / 16 };
 
@@ -288,6 +292,9 @@ export async function openComposer({ data: initial, startDir, onSave }) {
   const sizeInfo = el("span", "color:#9ab;font-size:12px;margin-left:auto;");
   const bDone = button("Done", "Use this composition", () => { close(); onSave?.(data); }, "background:#2a6db0;");
   const bCancel = button("Cancel", "Discard the changes", () => close());
+  const bSave = button("💾 Save JPG",
+    "Save the composition as JPG (longest side 2048 px, quality 95) in the library folder #Temp_Compose",
+    () => saveJpg(), "background:#2e7d4f;");
   const bArrangeMode = button("✥ Arrange", "Move, scale and crop the images", () => setMode("arrange"));
   const bPaintMode = button("🖌 Paint", "Paint over the composition with solid colours", () => setMode("paint"));
   bar.append(
@@ -299,7 +306,7 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     button("▦ Grid", "Equal cells", () => doArrange("grid")),
     label("Spacing"), spIn,
     label("Background"), colorIn, bBg, bgName, bBgClear,
-    sizeInfo, bCancel, bDone,
+    sizeInfo, bSave, bCancel, bDone,
   );
 
   // ---- paint bar (paint mode)
@@ -348,7 +355,12 @@ export async function openComposer({ data: initial, startDir, onSave }) {
   const body = el("div", "flex:1 1 auto;display:flex;min-height:0;");
   const stageBox = el("div", "flex:1 1 auto;position:relative;background:#151515;min-width:0;");
   const stage = el("canvas", "position:absolute;inset:0;width:100%;height:100%;touch-action:none;");
-  stageBox.appendChild(stage);
+  const dropHint = el("div",
+    "position:absolute;inset:8px;display:none;align-items:center;justify-content:center;text-align:center;pointer-events:none;" +
+    "border:2px dashed #4af;border-radius:8px;background:rgba(40,90,150,0.25);color:#fff;font:14px sans-serif;line-height:1.5;",
+    "");
+  dropHint.innerHTML = "Drop images to add them here<br><span style='font-size:11px;color:#cde;'>stored in input/cast_library_drops/Temp_Compose</span>";
+  stageBox.append(stage, dropHint);
   const side = el("div", "width:260px;flex:0 0 260px;display:flex;flex-direction:column;border-left:1px solid #444;min-height:0;");
   const sideBar = el("div", "display:flex;gap:4px;padding:6px 8px;border-bottom:1px solid #333;flex-wrap:wrap;");
   sideBar.append(
@@ -472,6 +484,70 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     });
   }
 
+  // files from the Explorer: stored in Temp_Compose, placed where they are dropped
+  async function addDropped(files, at) {
+    let paths;
+    try { paths = await uploadFiles(DROP_DIR, files); } catch (e) { notify(e.message); return; }
+    let n = 0;
+    for (const path of paths) {
+      try {
+        const entry = await loadLayerImage(path);
+        const [nw, nh] = natural(entry);
+        const s = Math.min(data.canvas.w / 3 / nw, data.canvas.h / 3 / nh);
+        const w = nw * s, h = nh * s;
+        const off = n++ * Math.min(data.canvas.w, data.canvas.h) * 0.04; // several files: slightly staggered
+        const cx = at ? at.x : data.canvas.w / 2, cy = at ? at.y : data.canvas.h / 2;
+        data.layers.push({ path, x: cx - w / 2 + off, y: cy - h / 2 + off, w, h, crop: [0, 0, 1, 1] });
+        entries.push(entry);
+        selected = data.layers.length - 1;
+      } catch (e) { notify(e.message); }
+    }
+    if (n) {
+      data.arrange = null; // placed by hand
+      setMode("arrange");
+      changed();
+    }
+  }
+
+  let dragDepth = 0;
+  const showDrop = (on) => { dropHint.style.display = on ? "flex" : "none"; };
+  // the whole window takes the files, so ComfyUI never opens them as a workflow
+  overlay.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); dragDepth++; showDrop(true); });
+  overlay.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  overlay.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; showDrop(false); } });
+  overlay.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepth = 0;
+    showDrop(false);
+    const b = stage.getBoundingClientRect();
+    const onStage = e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
+    addDropped(e.dataTransfer.files, onStage ? pointer(e) : null);
+  });
+
+  async function saveJpg() {
+    if (!data.layers.length) { notify("Add images first."); return; }
+    bSave.disabled = true;
+    const label = bSave.textContent;
+    bSave.textContent = "Saving…";
+    try {
+      const res = await postJSON("/compose/save", { data });
+      notify(`Saved: ${res.path}`, "success");
+      getTree(true);
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      bSave.disabled = false;
+      bSave.textContent = label;
+    }
+  }
+
   async function pickBackground() {
     await openGallery({
       startDir,
@@ -505,7 +581,7 @@ export async function openComposer({ data: initial, startDir, onSave }) {
   function renderList() {
     list.textContent = "";
     if (!data.layers.length) {
-      list.appendChild(el("div", "padding:12px;color:#888;", "No images yet – use ＋ Add images."));
+      list.appendChild(el("div", "padding:12px;color:#888;", "No images yet – use ＋ Add images or drop image files from the Explorer onto the canvas."));
       return;
     }
     for (let i = data.layers.length - 1; i >= 0; i--) {

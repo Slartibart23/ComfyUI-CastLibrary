@@ -52,6 +52,10 @@ Ist `compose` an, öffnet **🧩 Compose** (oder ein Klick auf die Vorschau) den
 
 * **＋ Add images** öffnet die Galerie; jeder Klick fügt ein Bild hinzu, aus beliebigen
   Ordnern.
+* **Drag & Drop:** Bilddateien, die aus dem Explorer in den Composer gezogen werden, landen
+  dort, wo man sie loslässt. Sie liegen außerhalb der Bibliothek in
+  `input/cast_library_drops/Temp_Compose` (dasselbe Bild wird wiederverwendet) und bleiben
+  auch nach einem Neustart von ComfyUI erhalten.
 * **Arrange** wie bei *Stitch Images*: **Row** (gleiche Höhe nebeneinander), **Column**
   (gleiche Breite untereinander) oder **Grid**, mit **Spacing** zwischen den Bildern. Die
   Abstände zeigen den Hintergrund.
@@ -65,6 +69,10 @@ Ist `compose` an, öffnet **🧩 Compose** (oder ein Klick auf die Vorschau) den
   eine Umrandung), **Eraser** (entfernt nur Farbe), **Pipette** (nimmt eine Farbe aus der
   Komposition), mit Größe, Deckkraft und Härte (weiche Kanten), **Undo** und **Clear**.
   Die Farbe gehört zur Fläche, nicht zu einem Bild: erst anordnen, dann malen.
+* **💾 Save JPG** speichert die Komposition so, wie sie gerade im Fenster steht, als JPG
+  (Qualität 95) mit genau 2048 px an der längsten Seite (kleinere Flächen werden
+  hochskaliert) im Bibliotheksordner `#Temp_Compose`, Name `compose_<Datum>_<Uhrzeit>.jpg`.
+  Nichts wird überschrieben.
 
 Die Komposition wird aus den Originaldateien berechnet (mit der im MaskEditor gemalten
 Farbe und der Transparenz freigestellter PNGs) samt Malerei, ihre längste Seite ist höchstens

@@ -43,6 +43,18 @@ async def _json(request) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def save_composition(comp: dict) -> str:
+    """Render a composition with its longest side at 2048 px and store it as JPEG in #Temp_Compose."""
+    import numpy as np
+    from PIL import Image
+    from .node import CastLibraryLoadImage
+    if not any(isinstance(l, dict) and l.get("path") for l in comp.get("layers") or []):
+        raise lib.LibraryError("The composition is empty: add images first.")
+    image, _ = CastLibraryLoadImage.render_composition(comp, lib.COMPOSE_SAVE_SIDE)
+    pil = Image.fromarray(np.clip(image * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
+    return lib.save_composition(pil)
+
+
 def register() -> None:
     from server import PromptServer
     routes = PromptServer.instance.routes
@@ -191,6 +203,15 @@ def register() -> None:
         if not saved:
             raise lib.LibraryError("No image received")
         return web.json_response({"paths": saved})
+
+    @routes.post(f"{PREFIX}/compose/save")
+    @_handler
+    async def compose_save(request):
+        data = await _json(request)
+        comp = data.get("data")
+        if not isinstance(comp, dict):
+            raise lib.LibraryError("No composition received")
+        return web.json_response({"path": await _run(save_composition, comp)})
 
     @routes.post(f"{PREFIX}/explorer")
     @_handler

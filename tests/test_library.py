@@ -441,6 +441,44 @@ class LibraryTest(unittest.TestCase):
         _, mask, w, h, *_ = node.load_image(rel, False, 512, 512, False, 32, "lanczos")
         self.assertEqual((w, h, float(mask.max())), (50, 40, 0.0))
 
+    def test_composer_drops_and_saved_jpg(self):
+        # files dropped into the composer go to input/cast_library_drops/Temp_Compose (created on first use)
+        a = lib.save_upload(lib.COMPOSE_DROP_DIR, "anna.png", png_bytes((100, 50), color=(255, 0, 0, 255), mode="RGB"))
+        self.assertRegex(a, r"^@drop/Temp_Compose/anna_[0-9a-f]{10}\.png$")
+        self.assertEqual(os.path.dirname(lib.image_file(a)),
+                         os.path.join(self.tmp, "input", "cast_library_drops", "Temp_Compose"))
+        self.assertEqual(lib.save_upload(lib.COMPOSE_DROP_DIR, "anna.png",
+                                         png_bytes((100, 50), color=(255, 0, 0, 255), mode="RGB")), a)
+        try:
+            from cast_library import routes
+        except Exception as e:
+            self.skipTest(f"routes import failed: {e}")
+        # small canvas: scaled up to exactly 2048 on the longest side
+        comp = {"canvas": {"w": 400, "h": 200}, "background": {"color": "#0000ff", "image": None},
+                "layers": [{"path": a, "x": 0, "y": 0, "w": 200, "h": 100, "crop": [0, 0, 1, 1]}],
+                "paint": [{"t": "lasso", "c": "#00ff00", "o": 1, "s": 1, "h": 1,
+                           "p": [[300, 100], [400, 100], [400, 200], [300, 200]]}]}
+        rel = routes.save_composition(comp)
+        self.assertRegex(rel, r"^#Temp_Compose/compose_\d{4}-\d{2}-\d{2}_\d{6}\.jpg$")
+        full = lib.image_file(rel)
+        self.assertEqual(os.path.dirname(full), os.path.join(self.root, "#Temp_Compose"))
+        with Image.open(full) as im:
+            self.assertEqual((im.format, im.size), ("JPEG", (2048, 1024)))
+            px = lambda x, y: im.getpixel((x, y))
+            close = lambda c, ref: all(abs(u - v) < 12 for u, v in zip(c, ref))
+            self.assertTrue(close(px(500, 250), (255, 0, 0)), px(500, 250))     # the image, scaled up
+            self.assertTrue(close(px(1500, 200), (0, 0, 255)), px(1500, 200))   # background
+            self.assertTrue(close(px(1800, 800), (0, 255, 0)), px(1800, 800))   # paint
+        # a second save never overwrites; a large canvas is scaled down to 2048
+        comp["canvas"] = {"w": 3000, "h": 4000}
+        rel2 = routes.save_composition(comp)
+        self.assertNotEqual(rel2, rel)
+        with Image.open(lib.image_file(rel2)) as im:
+            self.assertEqual(im.size, (1536, 2048))
+        self.assertIn("#Temp_Compose", [c["name"] for c in lib.tree()["tree"]["children"]])
+        with self.assertRaises(lib.LibraryError):
+            routes.save_composition({"canvas": {"w": 100, "h": 100}, "layers": []})
+
     def test_large_images_are_scaled_to_2048(self):
         try:
             from cast_library.node import CastLibraryLoadImage, MAX_SIDE
