@@ -56,6 +56,32 @@ export function loadLayerImage(path, force = false) {
 }
 
 const natural = (entry) => [entry.img.naturalWidth, entry.img.naturalHeight];
+
+// ---------------------------------------------------------------- layer rotation
+// l.r: clockwise degrees around the centre of the layer's box (x, y, w, h)
+const ROT_DIST = 22; // screen px from the top edge to the rotation handle
+const layerRad = (l) => ((l.r || 0) * Math.PI) / 180;
+const normAngle = (a) => { a = (((Math.round(a * 2) / 2) % 360) + 360) % 360; return a > 180 ? a - 360 : a; };
+function layerCorners(l) {
+  const cx = l.x + l.w / 2, cy = l.y + l.h / 2, a = layerRad(l), c = Math.cos(a), s = Math.sin(a);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+    const x = (sx * l.w) / 2, y = (sy * l.h) / 2;
+    return [cx + x * c - y * s, cy + x * s + y * c];
+  });
+}
+// bounding box on the canvas (rotation included)
+function layerBounds(l) {
+  if (!l.r) return { x0: l.x, y0: l.y, x1: l.x + l.w, y1: l.y + l.h };
+  const p = layerCorners(l);
+  return { x0: Math.min(...p.map((q) => q[0])), y0: Math.min(...p.map((q) => q[1])),
+    x1: Math.max(...p.map((q) => q[0])), y1: Math.max(...p.map((q) => q[1])) };
+}
+// canvas point -> layer frame (relative to its centre, rotation undone)
+function toLocal(l, x, y) {
+  const a = -layerRad(l), c = Math.cos(a), s = Math.sin(a);
+  const dx = x - (l.x + l.w / 2), dy = y - (l.y + l.h / 2);
+  return [dx * c - dy * s, dx * s + dy * c];
+}
 const layerAspect = (layer, entry) => {
   const [w, h] = natural(entry);
   return (layer.crop[2] * w) / (layer.crop[3] * h);
@@ -89,9 +115,13 @@ function drawComposition(ctx, data, scale, ox, oy, entries, bg, liveStroke) {
     if (!e) return;
     const [nw, nh] = natural(e);
     const [cx, cy, cw, ch] = l.crop;
+    ctx.save();
+    ctx.translate(ox + (l.x + l.w / 2) * scale, oy + (l.y + l.h / 2) * scale);
+    if (l.r) ctx.rotate(layerRad(l));
     for (const im of [e.img, e.paint]) {
-      if (im) ctx.drawImage(im, cx * nw, cy * nh, cw * nw, ch * nh, ox + l.x * scale, oy + l.y * scale, l.w * scale, l.h * scale);
+      if (im) ctx.drawImage(im, cx * nw, cy * nh, cw * nw, ch * nh, (-l.w / 2) * scale, (-l.h / 2) * scale, l.w * scale, l.h * scale);
     }
+    ctx.restore();
   });
   drawPaint(ctx, liveStroke ? [...data.paint, liveStroke] : data.paint, scale, ox, oy, W, H);
   ctx.restore();
@@ -171,8 +201,9 @@ function refitLayers(data, nw, nh) {
 // "fit content": canvas = bounding box of the layers, at most MAX_SIDE
 function fitCanvas(data) {
   if (!data.layers.length) return;
-  const x0 = Math.min(...data.layers.map((l) => l.x)), y0 = Math.min(...data.layers.map((l) => l.y));
-  const x1 = Math.max(...data.layers.map((l) => l.x + l.w)), y1 = Math.max(...data.layers.map((l) => l.y + l.h));
+  const bs = data.layers.map(layerBounds);
+  const x0 = Math.min(...bs.map((b) => b.x0)), y0 = Math.min(...bs.map((b) => b.y0));
+  const x1 = Math.max(...bs.map((b) => b.x1)), y1 = Math.max(...bs.map((b) => b.y1));
   for (const l of data.layers) { l.x -= x0; l.y -= y0; }
   const w = x1 - x0, h = y1 - y0;
   const s = Math.min(1, MAX_SIDE / Math.max(w, h));
@@ -368,9 +399,34 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     el("span", "color:#888;font-size:11px;align-self:center;", "top = front"),
   );
   const list = el("div", "flex:1 1 auto;overflow:auto;padding:4px 0;");
+  // rotation of the selected image
+  const rotPanel = el("div", "display:flex;align-items:center;gap:4px;padding:6px 8px;border-top:1px solid #333;flex-wrap:wrap;");
+  const rotIn = el("input", inputCss + "width:58px;");
+  Object.assign(rotIn, { type: "number", min: -180, max: 180, step: 0.5, title: "Rotation of the selected image in degrees (clockwise)" });
+  const rotateSel = (fn) => {
+    const l = data.layers[selected];
+    if (!l) return;
+    l.r = normAngle(fn(l.r || 0));
+    if (!l.r) delete l.r;
+    changed();
+  };
+  rotIn.addEventListener("change", () => rotateSel(() => Number(rotIn.value) || 0));
+  const bLayerRot0 = button("↺", "No rotation", () => rotateSel(() => 0));
+  rotPanel.append(label("Rotate"),
+    button("⟲", "Rotate the selected image 90° counter-clockwise", () => rotateSel((a) => a - 90)),
+    button("⟳", "Rotate the selected image 90° clockwise", () => rotateSel((a) => a + 90)),
+    rotIn, el("span", null, "°"), bLayerRot0,
+    el("span", "color:#888;font-size:11px;width:100%;", "or drag the round handle above the image (Shift: 15° steps)"));
+  function renderRotPanel() {
+    const l = data.layers[selected];
+    rotPanel.style.opacity = l ? "" : "0.4";
+    rotPanel.style.pointerEvents = l ? "" : "none";
+    if (document.activeElement !== rotIn) rotIn.value = l ? String(l.r || 0) : "";
+    bLayerRot0.style.display = l?.r ? "" : "none";
+  }
   const hint = el("div", "padding:6px 8px;color:#888;font-size:11px;line-height:1.4;border-top:1px solid #333;",
-    "Drag to move · corner handles scale (aspect kept) · ✂ crops with the edge handles · Del removes");
-  side.append(sideBar, list, hint);
+    "Drag to move · corner handles scale (aspect kept) · round handle rotates · ✂ crops with the edge handles · Del removes");
+  side.append(sideBar, list, rotPanel, hint);
   body.append(stageBox, side);
   panel.append(bar, paintBar, body);
 
@@ -579,6 +635,7 @@ export async function openComposer({ data: initial, startDir, onSave }) {
 
   // ---- layer list (front first)
   function renderList() {
+    renderRotPanel();
     list.textContent = "";
     if (!data.layers.length) {
       list.appendChild(el("div", "padding:12px;color:#888;", "No images yet – use ＋ Add images or drop image files from the Explorer onto the canvas."));
@@ -648,11 +705,16 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     const l = data.layers[selected];
     if (!l) return;
     const r = screenRect(l);
+    // everything in the layer's own (rotated) frame around its centre
+    ctx.save();
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    ctx.rotate(layerRad(l));
+    const lx = -r.w / 2, ly = -r.h / 2;
     if (cropMode && entries[selected]) {
       // the whole image, dimmed, so you see what the crop leaves out
       const [nw, nh] = natural(entries[selected]);
       const fw = r.w / l.crop[2], fh = r.h / l.crop[3];
-      const fx = r.x - l.crop[0] * fw, fy = r.y - l.crop[1] * fh;
+      const fx = lx - l.crop[0] * fw, fy = ly - l.crop[1] * fh;
       ctx.globalAlpha = 0.3;
       ctx.drawImage(entries[selected].img, 0, 0, nw, nh, fx, fy, fw, fh);
       ctx.globalAlpha = 1;
@@ -663,25 +725,46 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     }
     ctx.strokeStyle = cropMode ? "#fa4" : "#4af";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(r.x, r.y, r.w, r.h);
-    ctx.fillStyle = cropMode ? "#fa4" : "#4af";
-    for (const [, hx, hy] of handles(r)) ctx.fillRect(hx - HANDLE / 2, hy - HANDLE / 2, HANDLE, HANDLE);
-    const px = `${Math.round(l.w)}×${Math.round(l.h)}`;
+    ctx.strokeRect(lx, ly, r.w, r.h);
+    if (!cropMode) {
+      ctx.beginPath();
+      ctx.moveTo(0, ly);
+      ctx.lineTo(0, ly - ROT_DIST);
+      ctx.stroke();
+    }
+    const px = `${Math.round(l.w)}×${Math.round(l.h)}${l.r ? ` · ${l.r}°` : ""}`;
     ctx.font = "11px sans-serif";
     const tw = ctx.measureText(px).width;
     ctx.fillStyle = "rgba(0,0,0,0.65)";
-    ctx.fillRect(r.x + 3, r.y + 3, tw + 6, 15);
+    ctx.fillRect(lx + 3, ly + 3, tw + 6, 15);
     ctx.fillStyle = "#fff";
-    ctx.fillText(px, r.x + 6, r.y + 14);
+    ctx.fillText(px, lx + 6, ly + 14);
+    ctx.restore();
+    ctx.fillStyle = cropMode ? "#fa4" : "#4af";
+    for (const [k, hx, hy] of handles(r, l)) {
+      if (k === "rot") {
+        ctx.beginPath();
+        ctx.arc(hx, hy, HANDLE / 2 + 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else {
+        ctx.fillRect(hx - HANDLE / 2, hy - HANDLE / 2, HANDLE, HANDLE);
+      }
+    }
   }
 
   const screenRect = (l) => ({ x: view.ox + l.x * view.k, y: view.oy + l.y * view.k, w: l.w * view.k, h: l.h * view.k });
-  // scale: the four corners; crop: corners and edge midpoints
-  function handles(r) {
-    const h = [["nw", r.x, r.y], ["ne", r.x + r.w, r.y], ["se", r.x + r.w, r.y + r.h], ["sw", r.x, r.y + r.h]];
-    if (cropMode) {
-      h.push(["n", r.x + r.w / 2, r.y], ["e", r.x + r.w, r.y + r.h / 2], ["s", r.x + r.w / 2, r.y + r.h], ["w", r.x, r.y + r.h / 2]);
-    }
+  // scale: the four corners and the round rotation handle; crop: corners and
+  // edge midpoints; all turned with the layer
+  function handles(r, l) {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, a = layerRad(l), c = Math.cos(a), s = Math.sin(a);
+    const P = (k, x, y) => [k, cx + x * c - y * s, cy + x * s + y * c];
+    const hw = r.w / 2, hh = r.h / 2;
+    const h = [P("nw", -hw, -hh), P("ne", hw, -hh), P("se", hw, hh), P("sw", -hw, hh)];
+    if (cropMode) h.push(P("n", 0, -hh), P("e", hw, 0), P("s", 0, hh), P("w", -hw, 0));
+    else h.push(P("rot", 0, -hh - ROT_DIST));
     return h;
   }
 
@@ -712,7 +795,7 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     }
     const sel = data.layers[selected];
     if (sel) {
-      const hit = handles(screenRect(sel)).find(([, hx, hy]) => Math.abs(p.sx - hx) <= HANDLE && Math.abs(p.sy - hy) <= HANDLE);
+      const hit = handles(screenRect(sel), sel).find(([, hx, hy]) => Math.abs(p.sx - hx) <= HANDLE && Math.abs(p.sy - hy) <= HANDLE);
       if (hit) {
         drag = { type: hit[0], start: p, layer: { ...sel, crop: [...sel.crop] } };
         stage.setPointerCapture(e.pointerId);
@@ -723,7 +806,8 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     let idx = -1;
     for (let i = data.layers.length - 1; i >= 0; i--) {
       const l = data.layers[i];
-      if (p.x >= l.x && p.x <= l.x + l.w && p.y >= l.y && p.y <= l.y + l.h) { idx = i; break; }
+      const [qx, qy] = toLocal(l, p.x, p.y);
+      if (Math.abs(qx) <= l.w / 2 && Math.abs(qy) <= l.h / 2) { idx = i; break; }
     }
     if (idx !== selected) cropMode = false;
     selected = idx;
@@ -749,8 +833,8 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     }
     if (!drag) {
       const sel = data.layers[selected];
-      const hit = sel && handles(screenRect(sel)).find(([, hx, hy]) => Math.abs(p.sx - hx) <= HANDLE && Math.abs(p.sy - hy) <= HANDLE);
-      const cursors = { nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
+      const hit = sel && handles(screenRect(sel), sel).find(([, hx, hy]) => Math.abs(p.sx - hx) <= HANDLE && Math.abs(p.sy - hy) <= HANDLE);
+      const cursors = { nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", rot: "grab" };
       stage.style.cursor = hit ? cursors[hit[0]] : "default";
       return;
     }
@@ -760,17 +844,37 @@ export async function openComposer({ data: initial, startDir, onSave }) {
     if (drag.type === "move") {
       l.x = o.x + dx;
       l.y = o.y + dy;
-    } else if (cropMode) {
-      cropDrag(l, o, drag.type, dx, dy);
+    } else if (drag.type === "rot") {
+      const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+      const turn = ((Math.atan2(p.y - cy, p.x - cx) - Math.atan2(drag.start.y - cy, drag.start.x - cx)) * 180) / Math.PI;
+      const a = (o.r || 0) + turn;
+      l.r = normAngle(e.shiftKey ? Math.round(a / 15) * 15 : a);
+      if (!l.r) delete l.r;
+      renderRotPanel();
     } else {
-      // scale from the opposite corner, aspect kept
-      const t = drag.type;
-      const sx = t.includes("e") ? 1 : -1, sy = t.includes("s") ? 1 : -1;
-      const f = Math.max((o.w + sx * dx) / o.w, (o.h + sy * dy) / o.h, 8 / Math.min(o.w, o.h));
-      l.w = o.w * f;
-      l.h = o.h * f;
-      l.x = sx > 0 ? o.x : o.x + o.w - l.w;
-      l.y = sy > 0 ? o.y : o.y + o.h - l.h;
+      // the pointer movement in the layer's own frame
+      const a = -layerRad(o), c = Math.cos(a), s = Math.sin(a);
+      const ldx = dx * c - dy * s, ldy = dx * s + dy * c;
+      if (cropMode) {
+        cropDrag(l, o, drag.type, ldx, ldy);
+      } else {
+        // scale from the opposite corner, aspect kept
+        const t = drag.type;
+        const sx = t.includes("e") ? 1 : -1, sy = t.includes("s") ? 1 : -1;
+        const f = Math.max((o.w + sx * ldx) / o.w, (o.h + sy * ldy) / o.h, 8 / Math.min(o.w, o.h));
+        l.w = o.w * f;
+        l.h = o.h * f;
+        l.x = sx > 0 ? o.x : o.x + o.w - l.w;
+        l.y = sy > 0 ? o.y : o.y + o.h - l.h;
+      }
+      if (o.r) {
+        // computed as if unrotated: move the centre so the fixed side stays in place
+        const dcx = l.x + l.w / 2 - (o.x + o.w / 2), dcy = l.y + l.h / 2 - (o.y + o.h / 2);
+        const b = layerRad(o), cb = Math.cos(b), sb = Math.sin(b);
+        const ncx = o.x + o.w / 2 + dcx * cb - dcy * sb, ncy = o.y + o.h / 2 + dcx * sb + dcy * cb;
+        l.x = ncx - l.w / 2;
+        l.y = ncy - l.h / 2;
+      }
     }
     draw();
   });

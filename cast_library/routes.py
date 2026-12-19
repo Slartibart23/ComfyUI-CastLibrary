@@ -224,12 +224,12 @@ def register() -> None:
     @_handler
     async def mask_editor_source(request):
         data = await _json(request)
-        return web.json_response(await _run(lib.mask_editor_source, data.get("path", "")))
+        return web.json_response(await _run(lib.mask_editor_source, data.get("path", ""), data.get("rot")))
 
     @routes.post(f"{PREFIX}/mask_editor/import")
     @_handler
     async def mask_editor_import(request):
         data = await _json(request)
         kept = await _run(lib.import_mask_editor_result, data.get("path", ""),
-                          data.get("filename", ""), data.get("subfolder", ""))
+                          data.get("filename", ""), data.get("subfolder", ""), data.get("rot"))
         return web.json_response({"ok": True, **kept})

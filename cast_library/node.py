@@ -357,7 +357,15 @@ class CastLibraryLoadImage:
             if w < 1 or h < 1:
                 continue
             img = img.resize((w, h), Image.Resampling.LANCZOS)
-            out.paste(img, (round(float(layer["x"]) * scale), round(float(layer["y"]) * scale)), img)
+            rot = lib.normalize_rot({"a": layer.get("r") or 0})
+            if lib.rot_active(rot):
+                # turned around the centre of its box, the corners stay transparent
+                cx = (float(layer["x"]) + float(layer["w"]) / 2) * scale
+                cy = (float(layer["y"]) + float(layer["h"]) / 2) * scale
+                img = lib.rotate_image(img, rot)
+                out.paste(img, (round(cx - img.width / 2), round(cy - img.height / 2)), img)
+            else:
+                out.paste(img, (round(float(layer["x"]) * scale), round(float(layer["y"]) * scale)), img)
 
         image = np.asarray(out.convert("RGB"), dtype=np.float32) / 255.0
         image = cls._apply_paint(image, data.get("paint") or [], scale)
@@ -460,23 +468,38 @@ class CastLibraryLoadImage:
         # carry extra frames of another size
         rgb, alpha = lib.open_rgb_alpha(image_path)
         img_w, img_h = rgb.size
-        out_image = self._pil_to_tensor(rgb)
-
-        # MaskEditor mask stored with the library image replaces the alpha mask
+        rot = lib.normalize_rot(self._parse_crop_data(crop_data).get("rot"))
         stored = lib.load_mask(image_path, (img_w, img_h))
-        if stored is not None:
-            out_mask = torch.from_numpy(np.asarray(stored, dtype=np.float32) / 255.0).unsqueeze(0)
-        elif alpha is not None:
-            out_mask = 1.0 - torch.from_numpy(np.asarray(alpha, dtype=np.float32) / 255.0).unsqueeze(0)
-        else:
-            out_mask = torch.zeros((1, img_h, img_w), dtype=torch.float32)
-
-        # colour painted in the MaskEditor becomes part of the image (in every mask_source mode)
         paint = lib.load_paint(image_path, (img_w, img_h))
-        if paint is not None:
-            p = torch.from_numpy(np.asarray(paint, dtype=np.float32) / 255.0).to(out_image.device)
-            alpha = p[..., 3:4]
-            out_image = out_image * (1.0 - alpha) + p[..., :3] * alpha
+
+        if lib.rot_active(rot):
+            # rotated as set in the node: image with its colour, and the mask; new
+            # corners get the fill colour in the image and stay out of the mask
+            if paint is not None:
+                rgb = Image.alpha_composite(rgb.convert("RGBA"), paint).convert("RGB")
+            if stored is None:
+                stored = Image.fromarray(255 - np.asarray(alpha, dtype=np.uint8), "L") if alpha is not None else None
+            rgb = lib.rotate_image(rgb, rot, lib.hex_rgb(rot["fill"]))
+            out_image = self._pil_to_tensor(rgb)
+            if stored is not None:
+                stored = lib.rotate_image(stored, rot, 0)
+                out_mask = torch.from_numpy(np.asarray(stored, dtype=np.float32) / 255.0).unsqueeze(0)
+            else:
+                out_mask = torch.zeros((1, rgb.height, rgb.width), dtype=torch.float32)
+        else:
+            out_image = self._pil_to_tensor(rgb)
+            # MaskEditor mask stored with the library image replaces the alpha mask
+            if stored is not None:
+                out_mask = torch.from_numpy(np.asarray(stored, dtype=np.float32) / 255.0).unsqueeze(0)
+            elif alpha is not None:
+                out_mask = 1.0 - torch.from_numpy(np.asarray(alpha, dtype=np.float32) / 255.0).unsqueeze(0)
+            else:
+                out_mask = torch.zeros((1, img_h, img_w), dtype=torch.float32)
+            # colour painted in the MaskEditor becomes part of the image (in every mask_source mode)
+            if paint is not None:
+                p = torch.from_numpy(np.asarray(paint, dtype=np.float32) / 255.0).to(out_image.device)
+                pa = p[..., 3:4]
+                out_image = out_image * (1.0 - pa) + p[..., :3] * pa
 
         out_image, out_mask = self._apply_mask_source(out_image, out_mask, mask_source, crop_data, fill_color)
         if crop_to_mask:

@@ -479,6 +479,117 @@ class LibraryTest(unittest.TestCase):
         with self.assertRaises(lib.LibraryError):
             routes.save_composition({"canvas": {"w": 100, "h": 100}, "layers": []})
 
+    def _two_colour(self, folder="PERSONS", name="lr.png", size=(100, 50)):
+        """Left half red, right half blue."""
+        im = Image.new("RGB", size, (255, 0, 0))
+        im.paste((0, 0, 255), (size[0] // 2, 0, size[0], size[1]))
+        buf = BytesIO()
+        im.save(buf, "PNG")
+        return lib.save_upload(folder, name, buf.getvalue())
+
+    def test_rotation_in_the_node(self):
+        try:
+            from cast_library.node import CastLibraryLoadImage
+        except Exception as e:
+            self.skipTest(f"node import failed: {e}")
+        import json
+        rel = self._two_colour()
+        node = CastLibraryLoadImage()
+        load = lambda data, ms="MaskEditor": node.load_image(rel, False, 512, 512, False, 32, "lanczos", mask_source=ms,
+                                                             crop_data=json.dumps(data), crop_to_mask=False)
+        px = lambda img, x, y: [round(float(v), 2) for v in img[0, y, x]]
+
+        # 90° clockwise: the left half (red) comes to the top
+        img, mask, w, h, *_ = load({"rot": {"a": 90}})
+        self.assertEqual((w, h), (50, 100))
+        self.assertEqual(px(img, 25, 10), [1.0, 0.0, 0.0])
+        self.assertEqual(px(img, 25, 90), [0.0, 0.0, 1.0])
+        img, *_ = load({"rot": {"a": -90}})
+        self.assertEqual(px(img, 25, 10), [0.0, 0.0, 1.0])
+        img, _, w, h, *_ = load({"rot": {"a": 180}})
+        self.assertEqual((w, h, px(img, 10, 25)), (100, 50, [0.0, 0.0, 1.0]))
+
+        # free angle: larger picture, corners in the fill colour and outside the mask
+        lib.write_shape(lib.image_file(rel), {})
+        full = lib.image_file(rel)
+        Image.new("L", (100, 50), 255).save(lib.mask_path(full))  # everything masked
+        img, mask, w, h, *_ = load({"rot": {"a": 30, "fill": "#00ff00"}})
+        self.assertEqual((w, h), Image.new("L", (100, 50)).rotate(-30, expand=True).size)
+        self.assertEqual(px(img, 0, 0), [0.0, 1.0, 0.0])
+        self.assertEqual(float(mask[0, 0, 0]), 0.0)
+        self.assertGreater(float(mask[0, h // 2, w // 2]), 0.99)
+        # with crop: the largest rectangle without corners
+        img, mask, w, h, *_ = load({"rot": {"a": 30, "fill": "#00ff00", "crop": True}})
+        cw, ch = lib.inner_rect(100, 50, 30)
+        self.assertEqual((w, h), (int(cw), int(ch)))
+        for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+            self.assertLess(img[0, y, x, 1].item(), 0.5)  # no green corner
+        os.remove(lib.mask_path(full))
+
+        # the rectangle is drawn on the rotated image
+        _, mask, w, h, *_ = load({"rot": {"a": 90}, "rect": [0, 0, 0.5, 0.5]}, "rectangle")
+        self.assertEqual(tuple(mask.shape), (1, 100, 50))
+        self.assertEqual(float(mask[0, :50, :25].min()), 1.0)
+        self.assertEqual(float(mask[0, 50:, :].max()), 0.0)
+        # without rot nothing changes
+        img, _, w, h, *_ = load({})
+        self.assertEqual((w, h, px(img, 10, 25)), (100, 50, [1.0, 0.0, 0.0]))
+
+    def test_mask_editor_with_rotation(self):
+        rel = self._two_colour("ACCESSORIES", "turn.png")
+        full = lib.image_file(rel)
+        src_dir = os.path.join(self.tmp, "input", "cast_library")
+        # the MaskEditor gets the image turned 90° clockwise (50 x 100, red on top)
+        ref = lib.mask_editor_source(rel, {"a": 90})
+        self.assertNotEqual(ref, lib.mask_editor_source(rel))
+        n = ref["filename"][len("clipspace-painted-masked-"):-4]
+        with Image.open(os.path.join(src_dir, f"clipspace-painted-masked-{n}.png")) as shown:
+            self.assertEqual(shown.size, (50, 100))
+            self.assertEqual(shown.getpixel((25, 10))[:3], (255, 0, 0))
+        # masked in the MaskEditor: the top half of the turned image = the left half of the file
+        clip = os.path.join(self.tmp, "input", "clipspace")
+        os.makedirs(clip)
+        alpha = np.full((100, 50), 255, np.uint8)
+        alpha[:50, :] = 0
+        rgba = Image.new("RGBA", (50, 100))
+        rgba.putalpha(Image.fromarray(alpha))
+        rgba.save(os.path.join(clip, "clipspace-mask-7.png"))
+        self.assertEqual(lib.import_mask_editor_result(rel, "clipspace-painted-masked-7.png", "clipspace", {"a": 90}),
+                         {"mask": True, "paint": False})
+        mask = np.asarray(lib.load_mask(full, (100, 50)))
+        self.assertEqual((mask[:, :50].min(), mask[:, 50:].max()), (255, 0))
+
+        # free angle with crop: only the part that was shown replaces the stored mask
+        rot = {"a": 30, "crop": True}
+        ref = lib.mask_editor_source(rel, rot)
+        n = ref["filename"][len("clipspace-painted-masked-"):-4]
+        with Image.open(os.path.join(src_dir, f"clipspace-painted-masked-{n}.png")) as shown:
+            size = shown.size
+        Image.new("RGBA", size, (0, 0, 0, 255)).save(os.path.join(clip, "clipspace-mask-8.png"))  # nothing masked
+        self.assertEqual(lib.import_mask_editor_result(rel, "clipspace-painted-masked-8.png", "clipspace", rot)["mask"], True)
+        mask = np.asarray(lib.load_mask(full, (100, 50)))
+        self.assertEqual(mask[25, 30], 0)     # shown: cleared
+        self.assertEqual(mask[0, 0], 255)     # corner of the file, not shown: kept
+
+    def test_rotated_layer_in_composition(self):
+        try:
+            from cast_library.node import CastLibraryLoadImage
+        except Exception as e:
+            self.skipTest(f"node import failed: {e}")
+        rel = self._two_colour("CLOTHES", "layer.png")
+        comp = {"canvas": {"w": 200, "h": 200}, "background": {"color": "#ffffff", "image": None},
+                "layers": [{"path": rel, "x": 50, "y": 75, "w": 100, "h": 50, "crop": [0, 0, 1, 1], "r": 90}]}
+        image, _ = CastLibraryLoadImage.render_composition(comp)
+        px = lambda x, y: [round(float(v), 2) for v in image[y, x]]
+        # turned around its centre (100, 100): now 50 wide, 100 high, red on top
+        self.assertEqual(px(100, 60), [1.0, 0.0, 0.0])
+        self.assertEqual(px(100, 140), [0.0, 0.0, 1.0])
+        self.assertEqual(px(60, 100), [1.0, 1.0, 1.0])   # left of it: background
+        comp["layers"][0]["r"] = 45
+        image, _ = CastLibraryLoadImage.render_composition(comp)
+        self.assertEqual(px(100, 70), [1.0, 0.0, 0.0])   # above the unturned box: covered (red half) now
+        self.assertEqual(px(100, 55), [1.0, 1.0, 1.0])   # further up: background
+
     def test_large_images_are_scaled_to_2048(self):
         try:
             from cast_library.node import CastLibraryLoadImage, MAX_SIDE

@@ -23,6 +23,7 @@ skaliert) in den Workflow.
 | 📂 Temp | Erscheint bei *Drop: temp*: öffnet `input/cast_library_drops` im Explorer |
 | ◀ Dateiname 3 / 12 ▶ | Über der Vorschau: blättert zum vorigen / nächsten Bild des Ordners aus der Ordner-Auswahl (Reihenfolge wie in der Galerie, nach dem letzten kommt das erste). Ist ein Temp-Bild geladen, wird im Temp-Ordner geblättert. Nur bei einem Einzelbild und aktiver Node |
 | ⛶ | Zeigt das Bild groß (oder Doppelklick auf die Vorschau im MaskEditor-Modus). Dort blättern ◀ ▶ oder die Pfeiltasten ebenfalls durch den Ordner, Esc schließt |
+| Rotate ⟲ ⟳ … ° ↺ | Dreht das Bild: ⟲ ⟳ in 90°-Schritten, das Feld nimmt jeden Winkel (0,5°-Schritte, im Uhrzeigersinn), ↺ setzt zurück. **Strg + Ziehen** in der Vorschau dreht frei, mit Shift in 15°-Schritten. Bei freiem Winkel legt **Corners** die Farbe der neuen Ecken fest (das Bild wird größer, nichts wird abgeschnitten), oder **✂ Crop corners** schneidet auf das größte Rechteck ohne leere Ecken zu. Die Drehung gehört zu dieser Node (im Workflow gespeichert); dasselbe Bild bleibt in anderen Nodes ungedreht. Rechteck und Freihand werden auf dem gedrehten Bild gezeichnet und bleiben beim Ändern der Drehung an ihrer Stelle; der MaskEditor bekommt das gedrehte Bild, seine Maske wird zurückgedreht und beim Bild gespeichert. `width` / `height` geben die gedrehte Größe aus, in den neuen Ecken ist die Maske leer |
 | resize, width, height, keep_proportion, divisible_by, upscale_method | Optionales Skalieren wie bei *Load & Resize Image + Filename* |
 | mask_source | **MaskEditor**: die mit dem Button *Mask Editor* (oder Rechtsklick → Open in MaskEditor) gemalte Maske, gespeichert beim Bild in der Bibliothek; ohne Maske der Alphakanal des Bildes. **rectangle**: Rechteck in der Vorschau aufziehen; das Menü daneben hält das Seitenverhältnis fest: Free, 1:1, 2:3, 3:4, 9:16, 3:2, 4:3 oder 16:9 (bei der Auswahl wird ein vorhandenes Rechteck angepasst). **freehand**: den zu behaltenden Bereich malen (Pinsel, Lasso, Radierer), außerhalb wird mit `fill_color` gefüllt |
 | crop_to_mask | **on** (Standard): Bild und Maske werden auf das umschließende Rechteck der Maske zugeschnitten, wie mit KJNodes *Image Crop By Mask*, vor Größenbegrenzung und Resize. Ohne Maske wird nichts zugeschnitten. Im MaskEditor-Modus zeigt die Vorschau den Zuschnitt als gestrichelten Rahmen. **off**: ganzes Bild |
@@ -62,6 +63,9 @@ Ist `compose` an, öffnet **🧩 Compose** (oder ein Klick auf die Vorschau) den
 * Danach frei anordnen: ziehen zum Verschieben, an einer Ecke ziehen zum Skalieren
   (Seitenverhältnis bleibt), **✂** (oder Doppelklick) beschneidet mit den Kantengriffen,
   **↑/↓** ändern die Reihenfolge, **×** oder Entf entfernt.
+* **Drehen:** am runden Griff über dem markierten Bild ziehen (Shift: 15°-Schritte) oder
+  **⟲ ⟳** (90°) und das Winkelfeld unter der Bilderliste verwenden. Ein gedrehtes Bild
+  dreht sich um seine Mitte; seine Ecken bleiben durchsichtig, dort ist der Hintergrund zu sehen.
 * **Canvas:** 1:1, 3:4, 4:3, 16:9, 9:16, *fit content* (die Fläche richtet sich nach den
   Bildern) oder *custom* Breite × Höhe. **Background:** eine Farbe und/oder ein
   Bibliotheksbild, das die Fläche füllt.

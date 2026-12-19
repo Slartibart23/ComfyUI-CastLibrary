@@ -43,10 +43,102 @@ function limitedSize(w, h) {
 function parseData(text) {
   try {
     const d = typeof text === "string" ? JSON.parse(text || "{}") : text || {};
-    return { rect: Array.isArray(d.rect) ? d.rect : null, strokes: Array.isArray(d.strokes) ? d.strokes : [] };
+    return { rect: Array.isArray(d.rect) ? d.rect : null, strokes: Array.isArray(d.strokes) ? d.strokes : [], rot: normRot(d.rot) };
   } catch {
-    return { rect: null, strokes: [] };
+    return { rect: null, strokes: [], rot: normRot(null) };
   }
+}
+
+// ---------------------------------------------------------------- rotation
+// stored in crop_data as rot: { a: clockwise degrees, fill: corner colour,
+// crop: cut to the largest rectangle without empty corners }; the same
+// geometry as rotate_image() in library.py
+function normRot(r) {
+  r = r && typeof r === "object" ? r : {};
+  let a = Number(r.a) || 0;
+  a = (((Math.round(a * 2) / 2) % 360) + 360) % 360;
+  if (a > 180) a -= 360;
+  const fill = /^#[0-9a-f]{6}$/i.test(r.fill || "") ? r.fill.toLowerCase() : "#000000";
+  return { a, fill, crop: !!r.crop };
+}
+const rotActive = (r) => !!r && r.a !== 0;
+const isQuarter = (a) => Math.abs(a / 90 - Math.round(a / 90)) < 1e-9;
+
+function innerRect(w, h, a) {
+  const rad = (a * Math.PI) / 180;
+  const sin = Math.abs(Math.sin(rad)), cos = Math.abs(Math.cos(rad));
+  const [long, short] = w >= h ? [w, h] : [h, w];
+  if (short <= 2 * sin * cos * long || Math.abs(sin - cos) < 1e-10) {
+    const x = 0.5 * short;
+    return w >= h ? [x / sin, x / cos] : [x / cos, x / sin];
+  }
+  const cos2 = cos * cos - sin * sin;
+  return [(w * cos - h * sin) / cos2, (h * cos - w * sin) / cos2];
+}
+
+// size of an image w x h after the rotation (ow x oh) and the mapping
+// between relative result coordinates and pixels of the original
+function rotGeom(w, h, rot) {
+  const a = rotActive(rot) ? rot.a : 0;
+  const rad = (a * Math.PI) / 180;
+  const c = Math.cos(rad), s = Math.sin(rad);
+  let ow, oh;
+  if (isQuarter(a)) {
+    [ow, oh] = Math.round(a / 90) % 2 ? [h, w] : [w, h];
+  } else if (rot.crop) {
+    [ow, oh] = innerRect(w, h, a).map((v) => Math.max(1, Math.floor(v)));
+  } else {
+    // as PIL's rotate(expand=True)
+    ow = 2 * Math.ceil((Math.abs(w * c) + Math.abs(h * s)) / 2 - 1e-9);
+    oh = 2 * Math.ceil((Math.abs(w * s) + Math.abs(h * c)) / 2 - 1e-9);
+  }
+  return { w, h, a, c, s, ow, oh };
+}
+const toOrig = (g, u, v) => {
+  const x = u * g.ow - g.ow / 2, y = v * g.oh - g.oh / 2;
+  return [x * g.c + y * g.s + g.w / 2, -x * g.s + y * g.c + g.h / 2];
+};
+const fromOrig = (g, X, Y) => {
+  const x = X - g.w / 2, y = Y - g.h / 2;
+  return [(x * g.c - y * g.s + g.ow / 2) / g.ow, (x * g.s + y * g.c + g.oh / 2) / g.oh];
+};
+
+// rectangle / freehand shape drawn under rotation `from` moved to rotation `to`
+function transformShapes(d, from, to, w, h) {
+  if (from.a === to.a && from.crop === to.crop) return;
+  const g1 = rotGeom(w, h, from), g2 = rotGeom(w, h, to);
+  const map = ([u, v]) => fromOrig(g2, ...toOrig(g1, u, v));
+  if (d.rect) {
+    const [x, y, rw, rh] = d.rect;
+    const pts = [[x, y], [x + rw, y], [x + rw, y + rh], [x, y + rh]].map(map);
+    const xs = pts.map((q) => clamp01(q[0])), ys = pts.map((q) => clamp01(q[1]));
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+    d.rect = x1 - x0 > 1e-4 && y1 - y0 > 1e-4 ? [x0, y0, x1 - x0, y1 - y0] : null;
+  }
+  d.strokes = (d.strokes || []).map((st) => {
+    const out = { ...st, p: (st.p || []).map((q) => map(q).map((v) => Math.round(v * 1e4) / 1e4)) };
+    if (st.s) out.s = Math.round(((st.s * g1.ow) / g2.ow) * 1e4) / 1e4;
+    return out;
+  });
+}
+
+// the image as the node outputs it (at most maxSide px, naturalWidth/Height
+// tell the real size); fill = colour of new corners, null = transparent
+function renderRotated(src, w, h, rot, fill, maxSide = MAX_SIDE) {
+  const g = rotGeom(w, h, rot);
+  const k = Math.min(1, maxSide / Math.max(g.ow, g.oh));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(g.ow * k));
+  c.height = Math.max(1, Math.round(g.oh * k));
+  const ctx = c.getContext("2d");
+  if (fill) { ctx.fillStyle = fill; ctx.fillRect(0, 0, c.width, c.height); }
+  ctx.imageSmoothingQuality = "high";
+  ctx.setTransform(k, 0, 0, k, c.width / 2, c.height / 2);
+  ctx.rotate((g.a * Math.PI) / 180);
+  ctx.drawImage(src, -w / 2, -h / 2, w, h);
+  c.naturalWidth = g.ow;
+  c.naturalHeight = g.oh;
+  return c;
 }
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
@@ -133,13 +225,32 @@ function setupNode(node) {
   const navCount = el("span", "flex:0 0 auto;font:11px sans-serif;color:var(--descrip-text,#999);");
   const bLarge = button("⛶", "Show the image large (or double-click the preview)", () => openLargeView());
   navRow.append(bPrev, navName, navCount, bNext, bLarge);
+  // ⟲ ⟳ angle ↺ (and for free angles: corner colour / crop)
+  const rotRow = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:12px sans-serif;color:var(--input-text,#ddd);min-height:22px;");
+  const inputCss = "padding:1px 3px;background:#222;color:#ddd;border:1px solid #555;border-radius:4px;font:12px sans-serif;";
+  const bRotL = button("⟲", "Rotate 90° counter-clockwise", () => setRot({ ...data.rot, a: data.rot.a - 90 }));
+  const bRotR = button("⟳", "Rotate 90° clockwise", () => setRot({ ...data.rot, a: data.rot.a + 90 }));
+  const angleIn = el("input", inputCss + "width:58px;");
+  Object.assign(angleIn, { type: "number", min: -180, max: 180, step: 0.5, value: 0,
+    title: "Free rotation in degrees (clockwise); Ctrl + drag in the preview rotates too, with Shift in 15° steps" });
+  angleIn.addEventListener("change", () => setRot({ ...data.rot, a: Number(angleIn.value) || 0 }));
+  const bRot0 = button("↺", "No rotation", () => setRot({ ...data.rot, a: 0 }));
+  const cornerBox = el("span", "display:inline-flex;align-items:center;gap:4px;");
+  const fillIn = el("input", "width:30px;height:20px;padding:0;border:1px solid #555;background:none;");
+  Object.assign(fillIn, { type: "color", value: "#000000", title: "Colour of the new corners" });
+  fillIn.addEventListener("input", () => setRot({ ...data.rot, fill: fillIn.value }));
+  const bCrop = button("", "", () => setRot({ ...data.rot, crop: !data.rot.crop }));
+  cornerBox.append(el("span", "font:11px sans-serif;color:var(--descrip-text,#999);", "Corners"), fillIn, bCrop);
+  for (const i of [angleIn, fillIn]) for (const ev of ["pointerdown", "keydown", "wheel"]) i.addEventListener(ev, (e) => e.stopPropagation());
+  rotRow.append(el("span", "font:11px sans-serif;color:var(--descrip-text,#999);", "Rotate"), bRotL, bRotR, angleIn,
+    el("span", null, "°"), bRot0, cornerBox);
   const canvasBox = el("div", "position:relative;flex:1 1 auto;min-height:80px;");
   const canvas = el("canvas", "position:absolute;inset:0;width:100%;height:100%;touch-action:none;");
   canvasBox.appendChild(canvas);
   const dropHint = el("div",
     "position:absolute;inset:0;border:2px dashed #4af;border-radius:6px;background:rgba(40,110,180,0.25);display:none;" +
     "align-items:center;justify-content:center;text-align:center;font:13px sans-serif;color:#fff;pointer-events:none;");
-  wrapper.append(pickRow, bar, info, navRow, canvasBox, dropHint);
+  wrapper.append(pickRow, bar, info, navRow, rotRow, canvasBox, dropHint);
 
   const tools = { brush: null, lasso: null, erase: null };
   let tool = node.properties.castTool || "brush";
@@ -287,7 +398,10 @@ function setupNode(node) {
   let data = parseData(dataWidget.value);
   let lastDataValue = dataWidget.value;
   let current = null;       // { path, v, mask, shape } of the loaded library image
-  let img = null;           // HTMLImageElement of that image
+  let srcImg = null;        // HTMLImageElement of that image (as stored)
+  let srcMask = null;       // its MaskEditor mask (as stored)
+  let srcPaint = null;      // its MaskEditor colour (as stored)
+  let img = null;           // the image as the node outputs it (rotated canvas or srcImg)
   let maskOverlay = null;   // red canvas of the stored MaskEditor mask
   let maskBounds = null;    // its bounding box [x, y, w, h], relative
   let paintLayer = null;    // colour painted in the MaskEditor (part of the output image)
@@ -307,6 +421,7 @@ function setupNode(node) {
   let hover = null;
   let pendingShape = null;  // shape loaded from the library for a freshly picked image
   let meRef = null;         // temp copy shown to ComfyUI's MaskEditor
+  let meRot = null;         // the rotation that copy was made with
   let lastImported = "";
 
   const mode = () => W("mask_source")?.value || "MaskEditor";
@@ -553,7 +668,7 @@ function setupNode(node) {
     wantedPath = path;
     const token = ++loadToken;
     if (!path) {
-      current = null; img = null; maskOverlay = null; paintLayer = null; meRef = null;
+      current = null; img = srcImg = srcMask = srcPaint = null; maskOverlay = null; paintLayer = null; meRef = null;
       message = "No image – click 🖼 Gallery";
       singleInfo = "";
       navLabel = "No image";
@@ -564,32 +679,31 @@ function setupNode(node) {
     try {
       const inf = await getJSON("/info", { path });
       if (token !== loadToken) return;
-      const sameImage = current?.path === path && current?.v === inf.v && img;
+      const sameImage = current?.path === path && current?.v === inf.v && srcImg;
       current = { path, v: inf.v, mask: inf.mask, paint: inf.paint, shape: inf.shape, origin: inf.origin || "" };
-      if (pendingShape) {
-        pendingShape = null;
-        data = parseData(inf.shape_data);
-        writeData();
-      }
       if (!sameImage) {
         const im = await fetchImage(libUrl("/view", { path, v: inf.v }));
         if (token !== loadToken) return;
-        img = im;
+        srcImg = im;
+      }
+      if (pendingShape) {
+        // the shape stored with the image, turned to this node's rotation
+        pendingShape = null;
+        const stored = parseData(inf.shape_data);
+        transformShapes(stored, stored.rot, data.rot, srcImg.naturalWidth, srcImg.naturalHeight);
+        stored.rot = data.rot;
+        data = stored;
+        writeData();
       }
       message = "";
-      const [ow, oh] = limitedSize(img.naturalWidth, img.naturalHeight);
-      const scaled = ow !== img.naturalWidth ? `  → ${ow}×${oh}` : "";
-      const where = path.startsWith("@drop/") ? `⏳ not saved in the library › ${baseOf(path)}` : path.replaceAll("/", " › ");
-      singleInfo = `${where}  ${img.naturalWidth}×${img.naturalHeight}${scaled}`;
-      navLabel = `${path.startsWith("@drop/") ? "⏳ " : ""}${baseOf(path)}  ${img.naturalWidth}×${img.naturalHeight}${scaled}`;
-      info.title = path;
       await loadMaskOverlay(token);
       await loadPaintLayer(token);
+      applyRot();
       await prepareMaskEditor();
     } catch (e) {
       if (token !== loadToken) return;
       current = { path, v: "", mask: 0, paint: 0, shape: false };
-      img = null; maskOverlay = null; paintLayer = null;
+      img = srcImg = srcMask = srcPaint = null; maskOverlay = null; paintLayer = null;
       message = String(e.message || e);
       singleInfo = path;
       navLabel = `${baseOf(path)}: ${message}`;
@@ -601,16 +715,32 @@ function setupNode(node) {
 
 
   async function loadMaskOverlay(token) {
-    maskOverlay = null;
-    maskBounds = null;
-    if (!current?.mask || !img) return;
+    srcMask = null;
+    if (!current?.mask || !srcImg) return;
     try {
       const m = await fetchImage(libUrl("/mask", { path: current.path, v: current.mask }));
-      if (token !== loadToken) return;
-      const c = document.createElement("canvas");
-      c.width = m.naturalWidth; c.height = m.naturalHeight;
+      if (token === loadToken) srcMask = m;
+    } catch {
+      srcMask = null;
+    }
+  }
+
+  // red overlay of the stored mask in the rotation of the node, and what crop_to_mask cuts out
+  function buildMaskOverlay() {
+    maskOverlay = null;
+    maskBounds = null;
+    if (!srcMask || !srcImg) return;
+    try {
+      const sw = srcImg.naturalWidth, sh = srcImg.naturalHeight;
+      let c;
+      if (rotActive(data.rot)) {
+        c = renderRotated(srcMask, sw, sh, data.rot, null);
+      } else {
+        c = document.createElement("canvas");
+        c.width = srcMask.naturalWidth; c.height = srcMask.naturalHeight;
+        c.getContext("2d").drawImage(srcMask, 0, 0);
+      }
       const ctx = c.getContext("2d");
-      ctx.drawImage(m, 0, 0);
       const px = ctx.getImageData(0, 0, c.width, c.height);
       let minX = c.width, minY = c.height, maxX = -1, maxY = -1;
       for (let i = 0; i < px.data.length; i += 4) {
@@ -635,14 +765,65 @@ function setupNode(node) {
   }
 
   async function loadPaintLayer(token) {
-    paintLayer = null;
-    if (!current?.paint || !img) return;
+    srcPaint = null;
+    if (!current?.paint || !srcImg) return;
     try {
       const p = await fetchImage(libUrl("/paint", { path: current.path, v: current.paint }));
-      if (token === loadToken) paintLayer = p;
+      if (token === loadToken) srcPaint = p;
     } catch {
-      paintLayer = null;
+      srcPaint = null;
     }
+  }
+
+  // ---------------------------------------------------------- rotation
+  // img / paintLayer / maskOverlay follow the rotation of the node; fast =
+  // smaller and without the mask while dragging the rotation
+  function applyRot(fast = false) {
+    if (!srcImg) return;
+    const r = data.rot, sw = srcImg.naturalWidth, sh = srcImg.naturalHeight;
+    const cap = fast ? 1024 : MAX_SIDE;
+    const on = rotActive(r);
+    img = on ? renderRotated(srcImg, sw, sh, r, r.fill, cap) : srcImg;
+    paintLayer = srcPaint ? (on ? renderRotated(srcPaint, sw, sh, r, null, cap) : srcPaint) : null;
+    if (fast) { maskOverlay = null; maskBounds = null; } else buildMaskOverlay();
+    updateLabels();
+    renderRotUI();
+  }
+
+  function updateLabels() {
+    const path = current?.path;
+    if (!img || !path) return;
+    const W0 = Math.round(img.naturalWidth), H0 = Math.round(img.naturalHeight);
+    const [ow, oh] = limitedSize(W0, H0);
+    const scaled = ow !== W0 ? `  → ${ow}×${oh}` : "";
+    const turned = rotActive(data.rot) ? `  ⟳${data.rot.a}°` : "";
+    const where = path.startsWith("@drop/") ? `⏳ not saved in the library › ${baseOf(path)}` : path.replaceAll("/", " › ");
+    singleInfo = `${where}  ${W0}×${H0}${scaled}${turned}`;
+    navLabel = `${path.startsWith("@drop/") ? "⏳ " : ""}${baseOf(path)}  ${W0}×${H0}${scaled}${turned}`;
+    info.title = path;
+  }
+
+  function renderRotUI() {
+    const r = data.rot;
+    if (document.activeElement !== angleIn) angleIn.value = String(r.a);
+    if (fillIn.value !== r.fill) fillIn.value = r.fill;
+    bRot0.style.display = r.a ? "" : "none";
+    cornerBox.style.display = r.a && !isQuarter(r.a) ? "inline-flex" : "none";
+    bCrop.textContent = r.crop ? "✂ Crop corners: on" : "✂ Crop corners: off";
+    bCrop.title = r.crop ? "On: cut to the largest rectangle without empty corners"
+      : "Off: the picture gets larger, the new corners get the colour";
+    bCrop.style.background = r.crop ? "#2a6db0" : "#333";
+  }
+
+  let meTimer = null;
+  function setRot(next, { fast = false } = {}) {
+    next = normRot(next);
+    if (srcImg) transformShapes(data, data.rot, next, srcImg.naturalWidth, srcImg.naturalHeight);
+    data.rot = next;
+    applyRot(fast);
+    save();
+    clearTimeout(meTimer);
+    if (!fast) meTimer = setTimeout(() => prepareMaskEditor(), 400);
   }
 
   // ---------------------------------------------------------- MaskEditor
@@ -667,7 +848,10 @@ function setupNode(node) {
   async function prepareMaskEditor() {
     if (!current?.path) return;
     try {
-      meRef = await postJSON("/mask_editor/source", { path: current.path });
+      const rot = data.rot;
+      const ref = await postJSON("/mask_editor/source", { path: current.path, rot });
+      meRef = ref;
+      meRot = rot;
       setNodeImages(meRef);
     } catch (e) {
       meRef = null;
@@ -692,7 +876,7 @@ function setupNode(node) {
     const path = current?.path;
     if (!path) return;
     try {
-      const res = await postJSON("/mask_editor/import", { path, filename: ref.filename, subfolder: ref.subfolder || "" });
+      const res = await postJSON("/mask_editor/import", { path, filename: ref.filename, subfolder: ref.subfolder || "", rot: meRot || data.rot });
       const parts = [];
       if (res.mask) parts.push(mode() === "MaskEditor" ? "mask" : "mask (used with mask_source = MaskEditor)");
       if (res.paint) parts.push("colour (part of the output image)");
@@ -732,6 +916,8 @@ function setupNode(node) {
     const clean = {};
     if (data.rect) clean.rect = data.rect.map((v) => Math.round(v * 1e5) / 1e5);
     if (data.strokes.length) clean.strokes = data.strokes;
+    const r = data.rot;
+    if (r && (r.a || r.crop || r.fill !== "#000000")) clean.rot = { a: r.a, fill: r.fill, crop: r.crop };
     dataWidget.value = Object.keys(clean).length ? JSON.stringify(clean) : "";
     lastDataValue = dataWidget.value;
     return clean;
@@ -753,7 +939,11 @@ function setupNode(node) {
   function syncFromWidget() {
     if (dataWidget.value !== lastDataValue) {
       lastDataValue = dataWidget.value;
-      if (!drag) data = parseData(dataWidget.value);
+      if (!drag) {
+        const before = JSON.stringify(data.rot);
+        data = parseData(dataWidget.value);
+        if (JSON.stringify(data.rot) !== before) { applyRot(); prepareMaskEditor(); }
+      }
       return true;
     }
     return false;
@@ -919,6 +1109,7 @@ function setupNode(node) {
     navRow.style.display = nav ? "flex" : "none";
     info.style.display = nav ? "none" : "";
     bLarge.style.display = img ? "" : "none";
+    rotRow.style.display = !comp && srcImg ? "flex" : "none";
     if (!comp) renderNav();
     if (comp) {
       drawComposition();
@@ -1087,6 +1278,15 @@ function setupNode(node) {
     const m = mode();
     const box = imageBox();
     if (!box || e.button !== 0) return;
+    if (e.ctrlKey && srcImg) {
+      e.preventDefault();
+      e.stopPropagation();
+      const p = toRel(e, box);
+      const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+      drag = { type: "rotate", cx, cy, start: Math.atan2(p.y - cy, p.x - cx), a0: data.rot.a };
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+      return;
+    }
     if (m !== "rectangle" && m !== "freehand") {
       if (!img) { e.stopPropagation(); showGallery(); }
       return;
@@ -1119,6 +1319,7 @@ function setupNode(node) {
     hover = { x: p.x, y: p.y };
     const m = mode();
     if (!drag) {
+      if (e.ctrlKey && srcImg) { canvas.style.cursor = "grab"; return; }
       if (m === "rectangle") canvas.style.cursor = CURSORS[hitRect(p, box)] || "crosshair";
       else canvas.style.cursor = m === "freehand" ? (tool === "lasso" ? "crosshair" : "none") : "default";
       if (m === "freehand") draw();
@@ -1126,6 +1327,13 @@ function setupNode(node) {
     }
     e.preventDefault();
     e.stopPropagation();
+    if (drag.type === "rotate") {
+      const d = ((Math.atan2(p.y - drag.cy, p.x - drag.cx) - drag.start) * 180) / Math.PI;
+      let a = drag.a0 + d;
+      a = e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a * 2) / 2;
+      if (normRot({ a }).a !== data.rot.a) setRot({ ...data.rot, a }, { fast: true });
+      return;
+    }
     if (drag.type === "stroke") {
       const pts = drag.stroke.p;
       const pt = [clamp01(p.rx), clamp01(p.ry)];
@@ -1157,6 +1365,11 @@ function setupNode(node) {
   const endDrag = (e) => {
     if (!drag) return;
     e.stopPropagation();
+    if (drag.type === "rotate") {
+      drag = null;
+      setRot(data.rot); // full quality, mask and MaskEditor copy
+      return;
+    }
     if (drag.type === "stroke") {
       const st = drag.stroke;
       if (st.t !== "lasso" || st.p.length >= 3) {
@@ -1294,6 +1507,8 @@ function setupNode(node) {
     if (composeWidget && typeof composeWidget.value !== "boolean") composeWidget.value = false;
     data = parseData(dataWidget.value);
     lastDataValue = dataWidget.value;
+    applyRot();
+    renderRotUI();
     if (pathWidget.value && !pathWidget.value.startsWith("@drop/")) node.properties.castDir = dirOf(pathWidget.value);
     renderSelects();
     renderDropButton();
@@ -1312,6 +1527,7 @@ function setupNode(node) {
   };
 
   setTool(tool);
+  renderRotUI();
   refreshTree();
   loadCurrent(true);
 }

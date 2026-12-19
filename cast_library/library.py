@@ -26,6 +26,7 @@ deleting an image in the node takes them along:
 import ctypes
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -578,6 +579,134 @@ def thumbnail(rel: str) -> str:
     return target
 
 
+# ----------------------------------------------------------------------
+# rotation (per node: stored in crop_data as "rot": {"a": deg, "fill": "#rrggbb", "crop": bool})
+# ----------------------------------------------------------------------
+# a = clockwise degrees. Free angles enlarge the picture so nothing is lost
+# (the new corners get the fill colour) or, with crop, cut it down to the
+# largest rectangle without empty corners. Same geometry as rotGeom() in
+# web/cast_library.js.
+
+def normalize_rot(rot) -> dict:
+    """{'a': clockwise degrees in (-180, 180], 'fill': '#rrggbb', 'crop': bool}."""
+    rot = rot if isinstance(rot, dict) else {}
+    try:
+        a = float(rot.get("a") or 0.0)
+    except (TypeError, ValueError):
+        a = 0.0
+    if not math.isfinite(a):
+        a = 0.0
+    a = round(a * 2) / 2 % 360.0  # 0.5° steps
+    if a > 180.0:
+        a -= 360.0
+    fill = str(rot.get("fill") or "#000000")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", fill):
+        fill = "#000000"
+    return {"a": a, "fill": fill.lower(), "crop": bool(rot.get("crop"))}
+
+
+def rot_active(rot: dict) -> bool:
+    return bool(rot) and rot.get("a", 0.0) != 0.0
+
+
+def _quarter(a: float) -> Optional[int]:
+    """Number of clockwise quarter turns if a is a multiple of 90°, else None."""
+    q = a / 90.0
+    return int(round(q)) % 4 if abs(q - round(q)) < 1e-9 else None
+
+
+def inner_rect(w: float, h: float, a: float) -> Tuple[float, float]:
+    """Largest axis-aligned rectangle inside a w x h rectangle rotated by a degrees."""
+    if w <= 0 or h <= 0:
+        return 0.0, 0.0
+    rad = math.radians(a)
+    sin_a, cos_a = abs(math.sin(rad)), abs(math.cos(rad))
+    long_side, short_side = (w, h) if w >= h else (h, w)
+    if short_side <= 2.0 * sin_a * cos_a * long_side or abs(sin_a - cos_a) < 1e-10:
+        x = 0.5 * short_side
+        return (x / sin_a, x / cos_a) if w >= h else (x / cos_a, x / sin_a)
+    cos_2a = cos_a * cos_a - sin_a * sin_a
+    return (w * cos_a - h * sin_a) / cos_2a, (h * cos_a - w * sin_a) / cos_2a
+
+
+def hex_rgb(color: str) -> Tuple[int, int, int]:
+    c = (color or "#000000").lstrip("#")
+    try:
+        return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return (0, 0, 0)
+
+
+def _fill_for(mode: str, fill):
+    if mode in ("L", "1", "I", "F"):
+        return fill if isinstance(fill, (int, float)) else 0
+    if mode in ("RGBA", "RGBa", "LA"):
+        return tuple(fill) + (255,) if isinstance(fill, tuple) and len(fill) == 3 else (fill or (0, 0, 0, 0))
+    return fill if isinstance(fill, tuple) else (0, 0, 0)
+
+
+def _center_crop(im: Image.Image, w: int, h: int) -> Image.Image:
+    left, top = (im.width - w) // 2, (im.height - h) // 2
+    return im.crop((left, top, left + w, top + h))
+
+
+def _resample(mode: str):
+    return Image.Resampling.BILINEAR if mode == "L" else Image.Resampling.BICUBIC
+
+
+def rotate_image(im: Image.Image, rot: dict, fill=None) -> Image.Image:
+    """
+    Rotate a PIL image as the node shows it. fill: colour of new corners
+    (RGB tuple / int for 'L'; None = transparent for RGBA, 0 for L).
+    """
+    if not rot_active(rot):
+        return im
+    a = rot["a"]
+    q = _quarter(a)
+    if q is not None:
+        return im.transpose({1: Image.Transpose.ROTATE_270, 2: Image.Transpose.ROTATE_180,
+                             3: Image.Transpose.ROTATE_90}[q]) if q else im
+    w, h = im.size
+    mode = im.mode
+    work = im.convert("RGBa") if mode == "RGBA" else im  # premultiplied: no dark fringes
+    out = work.rotate(-a, resample=_resample(mode), expand=True,
+                      fillcolor=_fill_for(work.mode, fill) if fill is not None or mode != "RGBA" else None)
+    if mode == "RGBA":
+        out = out.convert("RGBA")
+    if rot.get("crop"):
+        cw, ch = inner_rect(w, h, a)
+        out = _center_crop(out, max(1, int(cw)), max(1, int(ch)))
+    return out
+
+
+def unrotate_image(im: Image.Image, rot: dict, size: Tuple[int, int], fill=None) -> Image.Image:
+    """Inverse of rotate_image: back to the original orientation and size."""
+    if not rot_active(rot):
+        return im if im.size == size else im.resize(size, _resample(im.mode))
+    a = rot["a"]
+    q = _quarter(a)
+    if q is not None:
+        back = im.transpose({1: Image.Transpose.ROTATE_90, 2: Image.Transpose.ROTATE_180,
+                             3: Image.Transpose.ROTATE_270}[q]) if q else im
+        return back if back.size == size else back.resize(size, _resample(im.mode))
+    mode = im.mode
+    # size of the enlarged picture the forward rotation produced
+    exp_w, exp_h = Image.new("L", size).rotate(-a, expand=True).size
+    if rot.get("crop") or im.size != (exp_w, exp_h):
+        if rot.get("crop"):
+            pad = Image.new(mode, (exp_w, exp_h), _fill_for(mode, fill) if fill is not None else 0)
+            pad.paste(im, ((exp_w - im.width) // 2, (exp_h - im.height) // 2))
+            im = pad
+        else:
+            im = im.resize((exp_w, exp_h), _resample(mode))
+    work = im.convert("RGBa") if mode == "RGBA" else im
+    back = work.rotate(a, resample=_resample(mode), expand=True,
+                       fillcolor=_fill_for(work.mode, fill) if fill is not None or mode != "RGBA" else None)
+    if mode == "RGBA":
+        back = back.convert("RGBA")
+    return _center_crop(back, *size)
+
+
 def _hide_on_windows(path: str) -> None:
     try:
         import ctypes
@@ -616,12 +745,15 @@ def _cleanup_editor_folder(folder: str, keep_days: float = 2.0) -> None:
         pass
 
 
-def mask_editor_source(rel: str) -> dict:
+def mask_editor_source(rel: str, rot=None) -> dict:
+    """The MaskEditor's input for a library image, rotated like the node shows it."""
     import folder_paths
     full = image_file(rel)
+    rot = normalize_rot(rot)
     st = os.stat(full)
+    rot_key = json.dumps(rot, sort_keys=True) if rot_active(rot) else ""
     key = hashlib.sha1(
-        f"{to_rel(full)}|{st.st_mtime_ns}|{st.st_size}|{_mtime(mask_path(full))}|{_mtime(paint_path(full))}"
+        f"{to_rel(full)}|{st.st_mtime_ns}|{st.st_size}|{_mtime(mask_path(full))}|{_mtime(paint_path(full))}|{rot_key}"
         .encode("utf-8")).hexdigest()
     n = int(key[:13], 16)  # digits only: the MaskEditor parses the number
     folder = os.path.join(folder_paths.get_input_directory(), MASK_EDITOR_SUBFOLDER)
@@ -636,6 +768,10 @@ def mask_editor_source(rel: str) -> dict:
         elif alpha is None:
             alpha = Image.new("L", rgb.size, 255)
         paint = load_paint(full, rgb.size) or Image.new("RGBA", rgb.size, (0, 0, 0, 0))
+        if rot_active(rot):
+            rgb = rotate_image(rgb, rot, hex_rgb(rot["fill"]))
+            alpha = rotate_image(alpha, rot, 255)  # new corners: not masked
+            paint = rotate_image(paint, rot)
         masked = rgb.copy()
         masked.putalpha(alpha)
         painted = Image.alpha_composite(rgb.convert("RGBA"), paint)
@@ -646,13 +782,17 @@ def mask_editor_source(rel: str) -> dict:
     return {"filename": names["painted-masked"], "subfolder": MASK_EDITOR_SUBFOLDER, "type": "input"}
 
 
-def import_mask_editor_result(rel: str, painted_filename: str, subfolder: str = "clipspace") -> dict:
+def import_mask_editor_result(rel: str, painted_filename: str, subfolder: str = "clipspace", rot=None) -> dict:
     """
     Store the MaskEditor result as sidecar files (mask and colour layer).
+    rot: the rotation the MaskEditor was shown; the result is turned back into
+    the image's own orientation. With free angles only the part that was
+    visible replaces the stored mask / colour.
     Returns {"mask": bool, "paint": bool}: whether each one is kept (empty ones are removed).
     """
     import folder_paths
     full = image_file(rel)
+    rot = normalize_rot(rot)
     m = _CLIPSPACE_PAINTED.match(painted_filename or "")
     sub = clean_rel(subfolder or "")
     # frontend 1.55 uploads the layers to input/ itself, older ones to input/clipspace
@@ -668,8 +808,16 @@ def import_mask_editor_result(rel: str, painted_filename: str, subfolder: str = 
     with Image.open(src) as im:
         alpha = im.convert("RGBA").getchannel("A")
     mask_img = Image.fromarray(255 - np.asarray(alpha, dtype=np.uint8), "L")
-    if mask_img.size != size:
-        mask_img = mask_img.resize(size, Image.Resampling.BILINEAR)
+    shown = mask_img.size
+    cover = None  # how much of each original pixel the MaskEditor showed (free angles)
+    if rot_active(rot) and _quarter(rot["a"]) is None:
+        cover = np.asarray(unrotate_image(Image.new("L", shown, 255), rot, size, 0), np.float32) / 255.0
+    mask_img = unrotate_image(mask_img, rot, size, 0)
+    if cover is not None:
+        old = load_mask(full, size)
+        old = np.asarray(old, np.float32) if old is not None else np.zeros((size[1], size[0]), np.float32)
+        merged = old * (1.0 - cover) + np.asarray(mask_img, np.float32) * cover
+        mask_img = Image.fromarray(np.clip(merged + 0.5, 0, 255).astype(np.uint8), "L")
     has_mask = bool(np.asarray(mask_img).any())
     if has_mask:
         _save_png(mask_img, mask_path(full))
@@ -681,8 +829,15 @@ def import_mask_editor_result(rel: str, painted_filename: str, subfolder: str = 
     if os.path.isfile(paint_src):
         with Image.open(paint_src) as p:
             paint = p.convert("RGBA")
-        if paint.size != size:
-            paint = paint.resize(size, Image.Resampling.BILINEAR)
+        if paint.size != shown:
+            paint = paint.resize(shown, Image.Resampling.BILINEAR)
+        paint = unrotate_image(paint, rot, size)
+        if cover is not None:
+            old = load_paint(full, size)
+            old = np.asarray(old, np.float32) if old is not None else np.zeros((size[1], size[0], 4), np.float32)
+            c = cover[..., None]
+            merged = old * (1.0 - c) + np.asarray(paint, np.float32) * c
+            paint = Image.fromarray(np.clip(merged + 0.5, 0, 255).astype(np.uint8), "RGBA")
         has_paint = bool(np.asarray(paint.getchannel("A")).any())
         if has_paint:
             _save_png(paint, paint_path(full))
