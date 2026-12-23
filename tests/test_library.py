@@ -5,6 +5,7 @@ Run from the ComfyUI folder with ComfyUI's Python, e.g.
     ..\\python_embeded\\python.exe -m unittest discover -s custom_nodes/ComfyUI-CastLibrary/tests -v
 """
 
+import json
 import os
 import shutil
 import sys
@@ -622,6 +623,155 @@ class LibraryTest(unittest.TestCase):
         # with crop_to_mask the 1000x1000 cut-out stays below the limit
         _, _, ow, oh, *_ = node.load_image(rel, False, 512, 512, False, 32, "lanczos")
         self.assertEqual((ow, oh), (1000, 1000))
+
+    # ------------------------------------------------------------ Multi Image
+
+    def _multi(self):
+        try:
+            from cast_library.multi import CastLibraryMultiImage
+        except Exception as e:
+            self.skipTest(f"node import failed: {e}")
+        return CastLibraryMultiImage
+
+    RESIZE_OFF = {"resize": False, "width": 512, "height": 512, "keep_proportion": False, "divisible_by": 32,
+                  "upscale_method": "lanczos"}
+
+    def test_multi_image_outputs(self):
+        Multi = self._multi()
+        big = lib.save_upload("BACKGROUNDS", "big.png", png_bytes((3000, 1500), mode="RGB"))
+        small = lib.save_upload("PERSONS", "small.png", png_bytes((100, 50), (255, 0, 0), "RGB"))
+        comp = {"canvas": {"w": 300, "h": 200}, "background": {"color": "#00ff00", "image": None},
+                "layers": [{"path": small, "x": 0, "y": 0, "w": 100, "h": 50, "crop": [0, 0, 1, 1]}]}
+        slots = json.dumps([
+            {"path": big},
+            {"path": small, "crop_data": json.dumps({"rot": {"a": 90}})},
+            {"compose": True, "compose_data": json.dumps(comp)},
+            {"path": small, "on": False},
+        ])
+        self.assertIs(Multi.VALIDATE_INPUTS(slots), True)
+        out = Multi().load_images(slots, text="hello", **self.RESIZE_OFF)
+        self.assertEqual(len(out), 6)
+        self.assertEqual([tuple(t.shape) if t is not None else None for t in out[:5]],
+                         [(1, 1024, 2048, 3), (1, 100, 50, 3), (1, 200, 300, 3), None, None])
+        self.assertEqual(out[5], "hello")
+        self.assertEqual(Multi.RETURN_NAMES, ("picture_A", "picture_B", "picture_C", "picture_D", "picture_E", "text"))
+        self.assertEqual(len(Multi.RETURN_TYPES), len(Multi.RETURN_NAMES))
+
+        # resize: only picture A, and never beyond 2048 px
+        settings = dict(self.RESIZE_OFF, resize=True, width=512, height=256, divisible_by=1)
+        out = Multi().load_images(slots, **settings)
+        self.assertEqual([tuple(t.shape[1:3]) for t in out[:3]], [(256, 512), (100, 50), (200, 300)])
+        out = Multi().load_images(slots, **dict(settings, width=8192, height=4096))
+        self.assertEqual(tuple(out[0].shape[1:3]), (1024, 2048))
+
+        # nothing to load, broken data, a missing file (named by its slot)
+        self.assertIsInstance(Multi.VALIDATE_INPUTS(""), str)
+        self.assertIsInstance(Multi.VALIDATE_INPUTS("{oops"), str)
+        self.assertIsInstance(Multi.VALIDATE_INPUTS(json.dumps([{"path": small, "on": False}])), str)
+        self.assertIn("Picture B", Multi.VALIDATE_INPUTS(json.dumps([{"path": small}, {"path": "PERSONS/gone.png"}])))
+        # a missing file in a slot that is off does not matter
+        self.assertIs(Multi.VALIDATE_INPUTS(json.dumps([{"path": small}, {"path": "PERSONS/gone.png", "on": False}])), True)
+
+        # runs again when a file of any slot changes
+        before = Multi.IS_CHANGED(slots, **self.RESIZE_OFF)
+        self.assertEqual(before, Multi.IS_CHANGED(slots, **self.RESIZE_OFF))
+        Image.new("RGB", (100, 50), (0, 0, 255)).save(lib.image_file(small))
+        self.assertNotEqual(before, Multi.IS_CHANGED(slots, **self.RESIZE_OFF))
+
+    def test_multi_image_fill_outside(self):
+        Multi = self._multi()
+        rel = lib.save_upload("PERSONS", "fill.png", png_bytes((100, 50), (255, 0, 0), "RGB"))
+        render = lambda **s: Multi.render_slot({"path": rel, "fill_color": "blue", **s}, 1)[0]
+        px = lambda im, x: [round(float(v), 2) for v in im[25, x]]
+        red, blue = [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]
+        # no mask: the image stays as it is
+        self.assertEqual(px(render(fill_outside=True), 90), red)
+        m = np.zeros((50, 100), np.uint8)
+        m[:, :50] = 255
+        Image.fromarray(m).save(lib.mask_path(lib.image_file(rel)))
+        im = render(mask_source="MaskEditor", fill_outside=True)
+        self.assertEqual((px(im, 10), px(im, 90)), (red, blue))
+        # the mask alone never crops, a rectangle crops with the colour outside the mask
+        self.assertEqual(tuple(im.shape), (50, 100, 3))
+        im = render(fill_outside=True, crop_data=json.dumps({"rect": [0.25, 0, 0.5, 1]}))
+        self.assertEqual(tuple(im.shape), (50, 50, 3))
+        self.assertEqual((px(im, 10), px(im, 40)), (red, blue))
+
+    def test_multi_image_crop(self):
+        Multi = self._multi()
+        from cast_library.routes import save_slot
+        rel = lib.save_upload("PERSONS", "crop.png", png_bytes((400, 200), (255, 0, 0), "RGB"))
+        size = lambda **s: tuple(Multi.render_slot(s, 1).shape[1:3])
+        stroke = {"strokes": [{"t": "lasso", "p": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]}]}
+        rect = {"rect": [0.1, 0.25, 0.5, 0.5]}
+        for source in ("MaskEditor", "freehand"):
+            # rectangle there: cropped; rectangle gone: whole image
+            self.assertEqual(size(path=rel, mask_source=source, crop_data=json.dumps({**stroke, **rect})), (100, 200))
+            self.assertEqual(size(path=rel, mask_source=source, crop_data=json.dumps(stroke)), (200, 400))
+        # each slot for itself
+        slots = json.dumps([{"path": rel, "crop_data": json.dumps(rect)}, {"path": rel}])
+        out = Multi().load_images(slots, **self.RESIZE_OFF)
+        self.assertEqual([tuple(t.shape[1:3]) for t in out[:2]], [(100, 200), (200, 400)])
+
+        # the same for a composition; saved with 2048 px, the rectangle comes back with the layout
+        comp = {"canvas": {"w": 400, "h": 200}, "background": {"color": "#00ff00", "image": None},
+                "layers": [{"path": rel, "x": 0, "y": 0, "w": 200, "h": 200, "crop": [0, 0, 1, 1]}]}
+        slot = {"compose": True, "compose_data": json.dumps(comp), "compose_crop": [0.25, 0, 0.5, 0.5]}
+        im = Multi.render_slot(slot, 1)[0]
+        self.assertEqual(tuple(im.shape), (100, 200, 3))
+        self.assertEqual([[round(float(v)) for v in im[50, x]] for x in (20, 180)], [[1, 0, 0], [0, 1, 0]])
+        for bad in (None, [], [0, 0, 0, 0], "x"):
+            self.assertEqual(size(**dict(slot, compose_crop=bad)), (200, 400))
+        for crop in ([0.25, 0, 0.5, 0.5], [0.25, 0, 0.125, 0.125]):
+            saved = save_slot({"slot": dict(slot, compose_crop=crop), "index": 0, "dir": "PERSONS", "format": "png"})
+            with Image.open(lib.image_file(saved)) as pil:
+                self.assertEqual(pil.size, (2048, 1024))
+            self.assertEqual(lib.read_layout(saved), dict(comp, crop=crop))
+        # a large canvas keeps its detail when cropped, up to 2048 px
+        comp["canvas"] = {"w": 4000, "h": 2000}
+        self.assertEqual(size(**dict(slot, compose_data=json.dumps(comp))), (1000, 2000))
+
+    def test_multi_image_saving_and_layout(self):
+        Multi = self._multi()
+        from cast_library.routes import save_slot
+        rel = lib.save_upload("PERSONS", "anna.png", png_bytes((100, 50), (255, 0, 0), "RGB"))
+        lib.create_folder("PERSONS", "Anna")
+        request = {"slot": {"path": rel, "crop_data": json.dumps({"rot": {"a": 90}})}, "index": 1,
+                   "dir": "PERSONS/Anna", "name": "{name}_{slot}", "format": "png"}
+        self.assertEqual(save_slot(request), "PERSONS/Anna/anna_B.png")
+        self.assertEqual(save_slot(request), "PERSONS/Anna/anna_B (1).png")  # never overwritten
+        with Image.open(lib.image_file("PERSONS/Anna/anna_B.png")) as im:
+            self.assertEqual((im.size, im.getpixel((5, 5))), ((50, 100), (255, 0, 0)))
+        # names can't leave the folder or look like a sidecar file; unknown braces stay
+        self.assertEqual(save_slot(dict(request, name="../x/{oops}.mask")), "PERSONS/Anna/_x_{oops}_mask.png")
+        for bad in ({"dir": "@drop"}, {"dir": "../out"}, {"dir": "PERSONS/none"}, {"slot": {}}, {"slot": None}):
+            with self.assertRaises(lib.LibraryError):
+                save_slot(dict(request, **bad))
+
+        # a composition: 2048 px, its layout next to it, default folder made on first use
+        comp = {"canvas": {"w": 400, "h": 200}, "background": {"color": "#ffffff", "image": rel},
+                "layers": [{"path": rel, "x": 0, "y": 0, "w": 100, "h": 50, "crop": [0, 0, 1, 1]}]}
+        saved = save_slot({"slot": {"compose": True, "compose_data": json.dumps(comp)}, "index": 0,
+                           "dir": lib.COMPOSE_SAVE_FOLDER, "name": "", "format": "jpg"})
+        self.assertEqual(saved, "#Temp_Compose/compose.jpg")
+        with Image.open(lib.image_file(saved)) as im:
+            self.assertEqual((im.size, im.format), ((2048, 1024), "JPEG"))
+        self.assertEqual(lib.read_layout(saved), comp)
+        self.assertTrue(lib.image_info(lib.image_file(saved))["layout"])
+        with self.assertRaises(lib.LibraryError):
+            lib.read_layout(rel)
+
+        # the layout moves with its image and follows the images it uses
+        lib.move_images([rel], "PERSONS/Anna")
+        lib.rename_folder("PERSONS/Anna", "Berta")
+        saved = lib.move_images([saved], "CLOTHES")[saved]
+        layout = lib.read_layout(saved)
+        self.assertEqual((layout["layers"][0]["path"], layout["background"]["image"]),
+                         ("PERSONS/Berta/anna.png", "PERSONS/Berta/anna.png"))
+        lib.move_folder("PERSONS/Berta", "BACKGROUNDS")
+        self.assertEqual(lib.read_layout(saved)["layers"][0]["path"], "BACKGROUNDS/Berta/anna.png")
+        lib.delete_images([saved])
+        self.assertIn("CLOTHES/compose.compose.json", self.trashed)
 
 
 if __name__ == "__main__":

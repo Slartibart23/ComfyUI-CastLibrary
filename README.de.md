@@ -84,6 +84,29 @@ Farbe und der Transparenz freigestellter PNGs) samt Malerei, ihre längste Seite
 Bilder, durch Komma getrennt. Das Layout wird im Workflow gespeichert, lässt sich
 jederzeit wieder bearbeiten und folgt Bildern, die in der Galerie verschoben werden.
 
+## Die zweite Node: Cast Library · Multi Image (5)
+
+Bis zu fünf Bilder oder Kompositionen in einer Node, frei gemischt. Ausgänge: `picture_A` … `picture_E`
+(je höchstens 2048 px) und ein Ausgang `text` mit dem Text aus dem Textfeld der Node.
+
+| Bedienelement | Funktion |
+| --- | --- |
+| Plätze A bis E | Klick wählt den Platz, bearbeitet wird er darunter. Einen Platz auf einen anderen ziehen tauscht beide. Abgelegte Dateien landen im Platz unter der Maus, mehrere Dateien füllen auch die leeren Plätze |
+| ON / OFF am Platz | Schaltet jeden Platz einzeln ein und aus. Der Inhalt eines ausgeschalteten Platzes bleibt erhalten |
+| 🖼 Image / 🧩 Composition | Was der Platz ausgibt. Beim Umschalten bleibt beides erhalten |
+| ✂ Crop | Jeder Platz hat sein eigenes Viereck, für ein Bild wie für eine Komposition. Solange das Viereck da ist, wird der Platz darauf zugeschnitten; ohne Viereck kommt das ganze Bild. Der Knopf setzt das Viereck (um die Maske, falls es eine gibt) oder entfernt es; bei einem Bild lässt es sich auch in der Vorschau aufziehen, ein Klick daneben entfernt es. Daneben steht das Seitenverhältnis: Free oder ein Preset; die Wahl eines Presets setzt auch gleich das Viereck |
+| Mask | MaskEditor oder Freihand, für jeden Platz. Eine Maske allein schneidet nicht zu |
+| 🎨 Fill outside | Alles außerhalb der Maske bekommt die gewählte Farbe (MaskEditor; Freihand macht das immer) |
+| ✕ Clear slot | Leert den Platz; in der Bibliothek wird nichts gelöscht |
+| 💾 Save in | Speichert den Platz in einem beliebigen Bibliotheksordner (＋ legt einen neuen an), als JPG (95 %) oder PNG, ohne etwas zu überschreiben. Dateiname mit `{name}`, `{slot}`, `{date}`, `{time}`. Ein Einzelbild wird so gespeichert, wie es aus der Node kommt, eine Komposition mit 2048 px an der längsten Seite |
+| 🧩 Edit layout | Eine hier gespeicherte Komposition behält ihr Layout (`<name>.compose.json`, in der Galerie mit C markiert). Bild in einem beliebigen Platz wählen und weiterbearbeiten |
+| resize … | Nur für Bild A, unter der Vorschau, höchstens 2048 px |
+
+Ein leerer oder ausgeschalteter Platz gibt nichts aus, wie ein nicht verbundener Ausgang: Bei
+optionalen Eingängen ist das in Ordnung, ein Pflichteingang meldet einen Fehler. Die Bedienung
+steht neben der Vorschau, in einer schmalen Node darüber. MaskEditor-Masken
+liegen beim Bibliotheksbild, dasselbe Bild in zwei Plätzen teilt sich also seine Maske.
+
 ## Die Galerie
 
 * **Ordnerbaum** links, beliebig tief. ▾/▸ klappt einen Ordner zu und auf.

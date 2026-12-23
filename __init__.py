@@ -10,12 +10,13 @@ Library folder: ComfyUI/user/cast_library (paths in workflows are relative).
 """
 
 from .cast_library import library, routes
+from .cast_library.multi import MULTI_ID, MULTI_NAME, CastLibraryMultiImage
 from .cast_library.node import NODE_ID, NODE_NAME, CastLibraryLoadImage
 
-__version__ = "1.9.0"
+__version__ = "1.10.0"
 
-NODE_CLASS_MAPPINGS = {NODE_ID: CastLibraryLoadImage}
-NODE_DISPLAY_NAME_MAPPINGS = {NODE_ID: NODE_NAME}
+NODE_CLASS_MAPPINGS = {NODE_ID: CastLibraryLoadImage, MULTI_ID: CastLibraryMultiImage}
+NODE_DISPLAY_NAME_MAPPINGS = {NODE_ID: NODE_NAME, MULTI_ID: MULTI_NAME}
 WEB_DIRECTORY = "./web"
 
 try:

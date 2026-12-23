@@ -80,6 +80,29 @@ the mask output is empty. `filename`, `folder` and `folder_name` list all images
 separated by commas. The layout is saved in the workflow and can be edited again at any
 time; it follows images moved in the gallery.
 
+## The second node: Cast Library · Multi Image (5)
+
+Up to five images or compositions in one node, freely mixed. Outputs: `picture_A` … `picture_E`
+(each at most 2048 px) and one `text` output with the text from the node's text field.
+
+| Control | What it does |
+| --- | --- |
+| Slots A to E | Click a slot to edit it below. Drag a slot onto another one to swap them. Dropped files go into the slot under the mouse; several files also fill the empty slots |
+| ON / OFF on a slot | Switches each slot on or off by itself. The content of a slot that is off is kept |
+| 🖼 Image / 🧩 Composition | What this slot gives. Both are kept when you switch |
+| ✂ Crop | Each slot has its own rectangle, for an image as well as a composition. While there is a rectangle, the slot is cropped to it; without one it gives the whole picture. The button sets the rectangle (around the mask, if there is one) or removes it; on an image you can also draw it in the preview, and a click outside removes it. Next to it the aspect ratio: Free or a preset; choosing a preset also sets the rectangle |
+| Mask | MaskEditor or freehand, for each slot. A mask alone does not crop |
+| 🎨 Fill outside | Everything outside the mask gets the chosen colour (MaskEditor; freehand always does) |
+| ✕ Clear slot | Empties the slot; nothing is deleted in the library |
+| 💾 Save in | Saves the slot in any library folder (＋ makes a new one), as JPG (quality 95) or PNG, without overwriting. File name with `{name}`, `{slot}`, `{date}`, `{time}`. A single image is saved as it comes out of the node, a composition with 2048 px on its longest side |
+| 🧩 Edit layout | A composition saved here keeps its layout (`<name>.compose.json`, marked C in the gallery). Pick the image in any slot to go on editing it |
+| resize … | Only for picture A, below the preview, at most 2048 px |
+
+An empty or switched off slot gives nothing, like an output that is not connected: fine for
+optional inputs, an input that needs an image reports an error. The controls stand beside the
+preview; in a narrow node they move above it. MaskEditor masks are stored with
+the library image, so the same image in two slots shares its mask.
+
 ## The gallery
 
 * **Folder tree** on the left, any depth. ▾/▸ folds a folder.

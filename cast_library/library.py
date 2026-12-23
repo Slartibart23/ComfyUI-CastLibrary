@@ -47,7 +47,8 @@ MASK_SUFFIX = ".mask.png"
 PAINT_SUFFIX = ".paint.png"
 SHAPE_SUFFIX = ".shape.json"
 ORIGIN_SUFFIX = ".origin.json"
-SIDECAR_SUFFIXES = (MASK_SUFFIX, PAINT_SUFFIX, SHAPE_SUFFIX, ORIGIN_SUFFIX)
+LAYOUT_SUFFIX = ".compose.json"  # editable layout of a composition saved by the Multi Image node
+SIDECAR_SUFFIXES = (MASK_SUFFIX, PAINT_SUFFIX, SHAPE_SUFFIX, ORIGIN_SUFFIX, LAYOUT_SUFFIX)
 THUMB_DIR = ".thumbs"
 TRASH_DIR = ".trash"  # deleted files on systems without a reachable recycle bin
 THUMB_SIZE = 320
@@ -183,6 +184,10 @@ def origin_path(image_full: str) -> str:
     return os.path.splitext(image_full)[0] + ORIGIN_SUFFIX
 
 
+def layout_path(image_full: str) -> str:
+    return os.path.splitext(image_full)[0] + LAYOUT_SUFFIX
+
+
 def read_origin(image_full: str) -> str:
     """Original file name of an uploaded / dropped image, or '' if unknown."""
     try:
@@ -290,6 +295,7 @@ def image_info(full: str) -> dict:
         "mask": _mtime(mask_path(full)),
         "paint": _mtime(paint_path(full)),
         "shape": os.path.isfile(shape_path(full)),
+        "layout": os.path.isfile(layout_path(full)),
         "origin": read_origin(full),
     }
 
@@ -314,7 +320,8 @@ def _free_name(folder: str, stem: str, ext: str) -> str:
 
 
 def _sidecars(image_full: str) -> List[str]:
-    return [p for p in (mask_path(image_full), paint_path(image_full), shape_path(image_full), origin_path(image_full))
+    return [p for p in (mask_path(image_full), paint_path(image_full), shape_path(image_full), origin_path(image_full),
+                        layout_path(image_full))
             if os.path.isfile(p)]
 
 
@@ -373,7 +380,9 @@ def rename_folder(rel: str, name: str) -> str:
     target = os.path.join(os.path.dirname(full), check_name(name))
     if os.path.normcase(target) != os.path.normcase(full) and os.path.exists(target):
         raise LibraryError(f'"{name.strip()}" already exists.')
+    old_rel = to_rel(full)
     os.rename(full, target)
+    _remap_layouts(_prefix_remap(old_rel, to_rel(target)))
     return to_rel(target)
 
 
@@ -388,7 +397,9 @@ def move_folder(rel: str, target_rel: str) -> str:
         return to_rel(full)
     if os.path.exists(target):
         raise LibraryError(f'"{os.path.basename(full)}" already exists in the target folder.')
+    old_rel = to_rel(full)
     shutil.move(full, target)
+    _remap_layouts(_prefix_remap(old_rel, to_rel(target)))
     return to_rel(target)
 
 
@@ -410,6 +421,8 @@ def move_images(rels: List[str], target_rel: str) -> Dict[str, str]:
             suffix = os.path.basename(old)[len(stem):]
             shutil.move(old, os.path.join(target, new_stem + suffix))
         moved[to_rel(full)] = to_rel(os.path.join(target, new_stem + ext))
+    if moved:
+        _remap_layouts(moved.get)
     return moved
 
 
@@ -426,6 +439,15 @@ def delete_images(rels: List[str]) -> None:
 # upload
 # ----------------------------------------------------------------------
 
+def _safe_stem(stem: str) -> str:
+    """File name without extension: no forbidden characters, never the name of a sidecar file."""
+    stem = _INVALID_NAME.sub("_", stem or "").strip(" .") or "image"
+    for marker in (".mask", ".paint"):
+        if stem.lower().endswith(marker):
+            stem = stem[:-len(marker)] + "_" + marker[1:]
+    return stem
+
+
 def save_upload(dir_rel: str, filename: str, data: bytes) -> str:
     """Store an uploaded image in a library folder; never overwrites. Returns the relative path."""
     if is_dropped(dir_rel):
@@ -433,13 +455,10 @@ def save_upload(dir_rel: str, filename: str, data: bytes) -> str:
     folder = folder_dir(dir_rel)
     base = os.path.basename((filename or "").replace("\\", "/")).strip()
     stem, ext = os.path.splitext(base)
-    stem = _INVALID_NAME.sub("_", stem).strip(" .") or "image"
+    stem = _safe_stem(stem)
     ext = ext.lower()
     if ext not in IMAGE_EXTENSIONS:
         raise LibraryError(f"Not a supported image file: {base!r}")
-    for marker in (".mask", ".paint"):  # would look like a sidecar file
-        if stem.lower().endswith(marker):
-            stem = stem[:-len(marker)] + "_" + marker[1:]
     try:
         with Image.open(BytesIO(data)) as im:
             im.verify()
@@ -458,6 +477,84 @@ def save_upload(dir_rel: str, filename: str, data: bytes) -> str:
         f.write(data)
     write_origin(target, base)
     return to_rel(target)
+
+
+def save_result(image: Image.Image, dir_rel: str, pattern: str, fmt: str, name: str, slot: str,
+                layout: Optional[dict] = None) -> str:
+    """
+    Store a slot of the Multi Image node in a library folder; never overwrites.
+    pattern: file name with {name}, {slot}, {date}, {time}; fmt: 'jpg' (quality
+    95) or 'png'; layout: composition kept next to the image for editing later.
+    """
+    dir_rel = clean_rel(dir_rel)
+    if is_dropped(dir_rel):
+        raise LibraryError("Please choose a library folder to save in.")
+    if dir_rel == COMPOSE_SAVE_FOLDER:
+        os.makedirs(resolve(dir_rel), exist_ok=True)  # the default folder, on first use
+    folder = folder_dir(dir_rel)
+    values = {"name": name or "image", "slot": slot, "date": time.strftime("%Y-%m-%d"),
+              "time": time.strftime("%H%M%S")}
+    stem = re.sub(r"\{(name|slot|date|time)\}", lambda m: values[m.group(1)], (pattern or "").strip() or "{name}")
+    stem = _safe_stem(stem[:150])
+    ext = ".png" if str(fmt).lower() == "png" else ".jpg"
+    stem = _free_name(folder, stem, ext)
+    target = os.path.join(folder, stem + ext)
+    if ext == ".png":
+        image.convert("RGB").save(target, "PNG", compress_level=4)
+    else:
+        image.convert("RGB").save(target, "JPEG", quality=COMPOSE_SAVE_QUALITY, subsampling=0, optimize=True)
+    if layout:
+        _write_json(layout_path(target), layout)
+    return to_rel(target)
+
+
+def _write_json(target: str, data: dict) -> None:
+    tmp = target + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, target)
+
+
+def read_layout(rel: str) -> dict:
+    """The editable composition saved with an image."""
+    try:
+        with open(layout_path(image_file(rel)), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("layers"), list):
+        raise LibraryError("No editable composition is stored with this image.")
+    return data
+
+
+def _prefix_remap(old: str, new: str):
+    return lambda p: new if p == old else new + p[len(old):] if p.startswith(old + "/") else None
+
+
+def _remap_layouts(remap) -> None:
+    """Images or folders were moved: saved layouts follow them. remap(path) -> new path or None."""
+    for folder, dirs, files in os.walk(root_dir()):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for n in files:
+            if not n.endswith(LAYOUT_SUFFIX):
+                continue
+            path = os.path.join(folder, n)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                hit = False
+                for layer in data.get("layers") or []:
+                    new = remap(layer.get("path") or "")
+                    if new:
+                        layer["path"], hit = new, True
+                background = data.get("background") or {}
+                new = remap(background.get("image") or "")
+                if new:
+                    background["image"], hit = new, True
+                if hit:
+                    _write_json(path, data)
+            except (OSError, ValueError, AttributeError) as e:
+                print(f"[CastLibrary] layout {path} not updated: {e}")
 
 
 def save_composition(image: Image.Image) -> str:

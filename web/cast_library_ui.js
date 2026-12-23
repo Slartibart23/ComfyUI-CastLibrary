@@ -480,6 +480,7 @@ export async function openGallery({ startDir, current, onPick, onDirChange, keep
     if (img.mask) badges.appendChild(badge("M", "Has a MaskEditor mask", "#b04a2a"));
     if (img.paint) badges.appendChild(badge("P", "Has colour painted in the MaskEditor", "#8a3ab0"));
     if (img.shape) badges.appendChild(badge("S", "Has a rectangle / freehand shape", "#2a7db0"));
+    if (img.layout) badges.appendChild(badge("C", "Composition with its editable layout (Multi Image node)", "#7a4ab0"));
     box.appendChild(badges);
     // adding mode: images added in this session keep a green marker
     const addedMark = el("div",

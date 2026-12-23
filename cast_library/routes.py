@@ -55,6 +55,24 @@ def save_composition(comp: dict) -> str:
     return lib.save_composition(pil)
 
 
+def save_slot(data: dict) -> str:
+    """Render one slot of the Multi Image node and store it as chosen in its save row."""
+    import numpy as np
+    from PIL import Image
+    from .multi import LETTERS, CastLibraryMultiImage
+    slot = data.get("slot")
+    if not isinstance(slot, dict):
+        raise lib.LibraryError("No image received")
+    try:
+        index = min(max(int(data.get("index") or 0), 0), len(LETTERS) - 1)
+        image, name, layout = CastLibraryMultiImage.render_for_saving(slot, index, data.get("resize"))
+    except ValueError as e:
+        raise lib.LibraryError(str(e)) from None
+    pil = Image.fromarray(np.clip(image * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
+    return lib.save_result(pil, data.get("dir") or "", data.get("name") or "", data.get("format") or "jpg",
+                           name, LETTERS[index], layout)
+
+
 def register() -> None:
     from server import PromptServer
     routes = PromptServer.instance.routes
@@ -212,6 +230,16 @@ def register() -> None:
         if not isinstance(comp, dict):
             raise lib.LibraryError("No composition received")
         return web.json_response({"path": await _run(save_composition, comp)})
+
+    @routes.post(f"{PREFIX}/slot/save")
+    @_handler
+    async def slot_save(request):
+        return web.json_response({"path": await _run(save_slot, await _json(request))})
+
+    @routes.get(f"{PREFIX}/layout")
+    @_handler
+    async def layout(request):
+        return web.json_response(await _run(lib.read_layout, request.rel_url.query.get("path", "")))
 
     @routes.post(f"{PREFIX}/explorer")
     @_handler

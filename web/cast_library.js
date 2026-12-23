@@ -14,13 +14,13 @@ const { api } = window.comfyAPI.api;
 
 const NODE_NAME = "CastLibrary_LoadImage";
 const HANDLE = 7;
-const FILL_CSS = {
+export const FILL_CSS = {
   yellow: "#ffff00", red: "#ff0000", green: "#00ff00",
   blue: "#0000ff", white: "#ffffff", black: "#000000",
 };
 const CLIPSPACE_RESULT = /^clipspace-painted-masked-\d+\.png$/;
 // aspect ratio presets of the rectangle (width / height in pixels)
-const RECT_RATIOS = [
+export const RECT_RATIOS = [
   ["free", "Free", 0],
   ["1:1", "1:1", 1],
   ["2:3", "2:3 portrait", 2 / 3],
@@ -40,7 +40,7 @@ function limitedSize(w, h) {
   return [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))];
 }
 
-function parseData(text) {
+export function parseData(text) {
   try {
     const d = typeof text === "string" ? JSON.parse(text || "{}") : text || {};
     return { rect: Array.isArray(d.rect) ? d.rect : null, strokes: Array.isArray(d.strokes) ? d.strokes : [], rot: normRot(d.rot) };
@@ -61,7 +61,7 @@ function normRot(r) {
   const fill = /^#[0-9a-f]{6}$/i.test(r.fill || "") ? r.fill.toLowerCase() : "#000000";
   return { a, fill, crop: !!r.crop };
 }
-const rotActive = (r) => !!r && r.a !== 0;
+export const rotActive = (r) => !!r && r.a !== 0;
 const isQuarter = (a) => Math.abs(a / 90 - Math.round(a / 90)) < 1e-9;
 
 function innerRect(w, h, a) {
@@ -124,7 +124,7 @@ function transformShapes(d, from, to, w, h) {
 
 // the image as the node outputs it (at most maxSide px, naturalWidth/Height
 // tell the real size); fill = colour of new corners, null = transparent
-function renderRotated(src, w, h, rot, fill, maxSide = MAX_SIDE) {
+export function renderRotated(src, w, h, rot, fill, maxSide = MAX_SIDE) {
   const g = rotGeom(w, h, rot);
   const k = Math.min(1, maxSide / Math.max(g.ow, g.oh));
   const c = document.createElement("canvas");
@@ -169,8 +169,11 @@ app.registerExtension({
   },
 });
 
-function setupNode(node) {
-  const W = (name) => node.widgets?.find((w) => w.name === name);
+// slots: only for the Multi Image node (cast_library_multi.js). It hands in the
+// values of its active slot as if they were widgets (slots.widget) and is told
+// about loaded images; without it this is the single image node.
+export function setupNode(node, slots = null) {
+  const W = (name) => slots?.widget(name) ?? node.widgets?.find((w) => w.name === name);
   const pathWidget = W("library_image");
   const dataWidget = W("crop_data");
   if (!pathWidget || !dataWidget) return;
@@ -251,6 +254,7 @@ function setupNode(node) {
     "position:absolute;inset:0;border:2px dashed #4af;border-radius:6px;background:rgba(40,110,180,0.25);display:none;" +
     "align-items:center;justify-content:center;text-align:center;font:13px sans-serif;color:#fff;pointer-events:none;");
   wrapper.append(pickRow, bar, info, navRow, rotRow, canvasBox, dropHint);
+  slots?.mount({ wrapper, pickRow, bar, info, navRow, rotRow, canvasBox });
 
   const tools = { brush: null, lasso: null, erase: null };
   let tool = node.properties.castTool || "brush";
@@ -271,16 +275,21 @@ function setupNode(node) {
     save();
   });
   const ratioSelect = el("select", "padding:1px 2px;background:#222;color:#ddd;border:1px solid #555;border-radius:4px;font:12px sans-serif;");
+  const storedRatio = () => {
+    const key = slots ? slots.ratio : node.properties.castRectRatio;
+    return RECT_RATIOS.some(([k]) => k === key) ? key : "free";
+  };
   ratioSelect.title = "Aspect ratio of the rectangle";
   for (const [key, text] of RECT_RATIOS) ratioSelect.appendChild(Object.assign(el("option", null, text), { value: key }));
-  ratioSelect.value = RECT_RATIOS.some(([k]) => k === node.properties.castRectRatio) ? node.properties.castRectRatio : "free";
+  ratioSelect.value = storedRatio();
   ratioSelect.addEventListener("pointerdown", (e) => e.stopPropagation());
   ratioSelect.addEventListener("wheel", (e) => e.stopPropagation());
   ratioSelect.addEventListener("change", () => {
-    node.properties.castRectRatio = ratioSelect.value;
-    if (ratio() && img) {
-      data.rect = fitRatio(data.rect);
-      save();
+    if (slots) slots.ratio = ratioSelect.value;
+    else node.properties.castRectRatio = ratioSelect.value;
+    if (ratio() && base()) {
+      setRect(fitRatio(getRect()));
+      saveRect();
     } else {
       draw();
     }
@@ -321,7 +330,7 @@ function setupNode(node) {
   const uiWidget = node.addDOMWidget("cast_library_ui", "CastLibraryUI", wrapper, {
     serialize: false,
     hideOnZoom: false,
-    getMinHeight: () => 260,
+    getMinHeight: () => (slots ? 360 : 260),
   });
   uiWidget.serialize = false; // keep it out of widgets_values
 
@@ -388,8 +397,10 @@ function setupNode(node) {
   }
   syncMute();
   setTimeout(() => {
-    if (node.size[0] < 420 || node.size[1] < 860) {
-      node.setSize([Math.max(node.size[0], 420), Math.max(node.size[1], 860)]);
+    if (slots) { slots.initialSize(); return; }
+    const minH = 860;
+    if (node.size[0] < 420 || node.size[1] < minH) {
+      node.setSize([Math.max(node.size[0], 420), Math.max(node.size[1], minH)]);
     }
   }, 0);
 
@@ -403,6 +414,7 @@ function setupNode(node) {
   let srcPaint = null;      // its MaskEditor colour (as stored)
   let img = null;           // the image as the node outputs it (rotated canvas or srcImg)
   let maskOverlay = null;   // red canvas of the stored MaskEditor mask
+  let maskKeep = null;      // the mask as alpha (Multi Image: colour outside the mask)
   let maskBounds = null;    // its bounding box [x, y, w, h], relative
   let paintLayer = null;    // colour painted in the MaskEditor (part of the output image)
   let message = "";
@@ -415,6 +427,8 @@ function setupNode(node) {
   let navToken = 0;
   let composeInfo = "";     // info line for the composition
   let composeCanvas = null; // rendered preview of the composition
+  let composeSize = null;   // its real size { naturalWidth, naturalHeight }
+  let shapeBox = null;      // bounding box of the freehand shape [x, y, w, h], relative
   let composeToken = 0;
   let lastComposeData = null;
   let drag = null;
@@ -425,6 +439,24 @@ function setupNode(node) {
   let lastImported = "";
 
   const mode = () => W("mask_source")?.value || "MaskEditor";
+  // Multi Image: one rectangle per slot that crops the image (whatever the mask
+  // is) or the composition; here the rectangle belongs to mask_source = rectangle
+  const rectShown = () => !!slots || mode() === "rectangle";
+  const getRect = () => (composing() ? slots?.composeCrop ?? null : data.rect);
+  const setRect = (r) => { if (composing()) slots.composeCrop = r; else data.rect = r; };
+  const saveRect = () => { if (composing()) { slots.shapeChanged(true); draw(); } else save(); };
+  const base = () => (composing() ? composeCanvas && composeSize : img); // what the rectangle lies on
+  function toggleCrop() {
+    if (!base()) { notify(composing() ? "The composition is empty." : "Pick an image first."); return; }
+    if (getRect()) {
+      setRect(null);
+    } else {
+      // around the mask when there is one
+      const start = (composing() ? null : mode() === "freehand" ? shapeBox : maskBounds) || [0.1, 0.1, 0.8, 0.8];
+      setRect(fitRatio([...start]));
+    }
+    saveRect();
+  }
   const currentDir = () => node.properties.castDir ?? dirOf(pathWidget.value);
 
   // ---------------------------------------------------------------- folder
@@ -517,6 +549,7 @@ function setupNode(node) {
     await renderComposition(c.getContext("2d"), comp, s);
     if (token !== composeToken) return;
     composeCanvas = c;
+    composeSize = { naturalWidth: Math.round(comp.canvas.w), naturalHeight: Math.round(comp.canvas.h) };
     composeInfo = `Composition: ${comp.layers.length} image(s) · output ${Math.round(comp.canvas.w)}×${Math.round(comp.canvas.h)}`;
     draw();
   }
@@ -646,10 +679,13 @@ function setupNode(node) {
     if (!files?.length) return;
     try {
       const temp = dropped && dropTemp();
+      const at = slots?.dropTarget();
       const paths = await uploadFiles(temp ? "@drop" : currentDir(), files);
       notify(temp ? `${paths.length} image(s) used without saving them in the library`
         : `${paths.length} image(s) added to ${folderLabel(currentDir())}`, "success");
-      if (composing()) {
+      if (slots) {
+        await slots.place(at, paths);
+      } else if (composing()) {
         const comp = await appendLayers(parseComposition(composeDataWidget.value), paths);
         composeDataWidget.value = JSON.stringify(comp);
         renderComposePreview();
@@ -673,6 +709,7 @@ function setupNode(node) {
       singleInfo = "";
       navLabel = "No image";
       setNodeImages(null);
+      slots?.loaded(null);
       draw();
       return;
     }
@@ -680,7 +717,8 @@ function setupNode(node) {
       const inf = await getJSON("/info", { path });
       if (token !== loadToken) return;
       const sameImage = current?.path === path && current?.v === inf.v && srcImg;
-      current = { path, v: inf.v, mask: inf.mask, paint: inf.paint, shape: inf.shape, origin: inf.origin || "" };
+      current = { path, v: inf.v, mask: inf.mask, paint: inf.paint, shape: inf.shape, shapeData: inf.shape_data, origin: inf.origin || "" };
+      slots?.loaded(inf);
       if (!sameImage) {
         const im = await fetchImage(libUrl("/view", { path, v: inf.v }));
         if (token !== loadToken) return;
@@ -692,8 +730,10 @@ function setupNode(node) {
         const stored = parseData(inf.shape_data);
         transformShapes(stored, stored.rot, data.rot, srcImg.naturalWidth, srcImg.naturalHeight);
         stored.rot = data.rot;
+        if (slots) stored.rect = null; // cropping starts fresh in every slot
         data = stored;
         writeData();
+        slots?.shapeChanged();
       }
       message = "";
       await loadMaskOverlay(token);
@@ -708,6 +748,7 @@ function setupNode(node) {
       singleInfo = path;
       navLabel = `${baseOf(path)}: ${message}`;
       setNodeImages(null);
+      slots?.loaded(null);
     }
     refreshNav(); // the image may come from another folder (temp drop, set from outside)
     draw();
@@ -728,6 +769,7 @@ function setupNode(node) {
   // red overlay of the stored mask in the rotation of the node, and what crop_to_mask cuts out
   function buildMaskOverlay() {
     maskOverlay = null;
+    maskKeep = null;
     maskBounds = null;
     if (!srcMask || !srcImg) return;
     try {
@@ -742,6 +784,13 @@ function setupNode(node) {
       }
       const ctx = c.getContext("2d");
       const px = ctx.getImageData(0, 0, c.width, c.height);
+      if (slots) {
+        const keep = ctx.createImageData(c.width, c.height);
+        for (let i = 0; i < px.data.length; i += 4) keep.data[i + 3] = rotActive(data.rot) ? (px.data[i] * px.data[i + 3]) / 255 : px.data[i];
+        maskKeep = document.createElement("canvas");
+        maskKeep.width = c.width; maskKeep.height = c.height;
+        maskKeep.getContext("2d").putImageData(keep, 0, 0);
+      }
       let minX = c.width, minY = c.height, maxX = -1, maxY = -1;
       for (let i = 0; i < px.data.length; i += 4) {
         const a = px.data[i];
@@ -785,7 +834,7 @@ function setupNode(node) {
     const on = rotActive(r);
     img = on ? renderRotated(srcImg, sw, sh, r, r.fill, cap) : srcImg;
     paintLayer = srcPaint ? (on ? renderRotated(srcPaint, sw, sh, r, null, cap) : srcPaint) : null;
-    if (fast) { maskOverlay = null; maskBounds = null; } else buildMaskOverlay();
+    if (fast) { maskOverlay = null; maskKeep = null; maskBounds = null; } else buildMaskOverlay();
     updateLabels();
     renderRotUI();
   }
@@ -845,11 +894,14 @@ function setupNode(node) {
     node.imageIndex = 0;
   }
 
+  let meToken = 0;
   async function prepareMaskEditor() {
     if (!current?.path) return;
+    const token = ++meToken;
     try {
       const rot = data.rot;
       const ref = await postJSON("/mask_editor/source", { path: current.path, rot });
+      if (slots && token !== meToken) return; // another slot is shown by now
       meRef = ref;
       meRot = rot;
       setNodeImages(meRef);
@@ -924,16 +976,26 @@ function setupNode(node) {
   }
 
   let shapeTimer = null;
+  let sendShape = null; // not yet stored shape
   function save() {
     const clean = writeData();
+    slots?.shapeChanged();
     draw();
     node.setDirtyCanvas?.(true, true);
     const path = current?.path;
     if (!path) return;
+    if (slots && srcImg) {
+      // the crop belongs to the slot: the library keeps the rectangle of the single image node
+      const stored = parseData(current.shapeData);
+      transformShapes(stored, stored.rot, data.rot, srcImg.naturalWidth, srcImg.naturalHeight);
+      if (stored.rect) clean.rect = stored.rect; else delete clean.rect;
+    }
     clearTimeout(shapeTimer);
-    shapeTimer = setTimeout(() => {
+    sendShape = () => {
+      sendShape = null;
       postJSON("/shape", { path, data: clean }).catch((e) => notify(`Shape not stored in the library: ${e.message}`));
-    }, 400);
+    };
+    shapeTimer = setTimeout(sendShape, 400);
   }
 
   function syncFromWidget() {
@@ -952,9 +1014,10 @@ function setupNode(node) {
   // ---------------------------------------------------------- geometry
   function imageBox() {
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
-    if (!img || !cw || !ch) return null;
-    const s = Math.min(cw / img.naturalWidth, ch / img.naturalHeight);
-    const w = img.naturalWidth * s, h = img.naturalHeight * s;
+    const im = base();
+    if (!im || !cw || !ch) return null;
+    const s = Math.min(cw / im.naturalWidth, ch / im.naturalHeight);
+    const w = im.naturalWidth * s, h = im.naturalHeight * s;
     return { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
   }
 
@@ -966,7 +1029,7 @@ function setupNode(node) {
   }
 
   function rectHandles(box) {
-    const [x, y, w, h] = data.rect;
+    const [x, y, w, h] = getRect();
     const L = box.x + x * box.w, T = box.y + y * box.h, R = L + w * box.w, B = T + h * box.h;
     const mx = (L + R) / 2, my = (T + B) / 2;
     return { nw: [L, T], n: [mx, T], ne: [R, T], e: [R, my], se: [R, B], s: [mx, B], sw: [L, B], w: [L, my], L, T, R, B };
@@ -981,8 +1044,9 @@ function setupNode(node) {
   // centre where possible, kept inside the image; no rect = largest centred one
   function fitRatio(rect) {
     const r = ratio();
-    if (!r || !img) return rect;
-    const W = img.naturalWidth, H = img.naturalHeight;
+    const im = base();
+    if (!r || !im) return rect;
+    const W = im.naturalWidth, H = im.naturalHeight;
     let cx = 0.5, cy = 0.5, wp = Math.min(W, H * r);
     if (rect && rect[2] > 0 && rect[3] > 0) {
       cx = rect[0] + rect[2] / 2;
@@ -1000,7 +1064,7 @@ function setupNode(node) {
   // opposite edge and the centre of the other axis; never leaves the image
   function constrainRect(type, rect, p) {
     const r = ratio();
-    const W = img.naturalWidth, H = img.naturalHeight;
+    const { naturalWidth: W, naturalHeight: H } = base();
     const [x0, y0, w0, h0] = rect;
     const hasX = /[ew]/.test(type), hasY = /[ns]/.test(type);
     const px = clamp01(p.rx), py = clamp01(p.ry);
@@ -1033,7 +1097,7 @@ function setupNode(node) {
   }
 
   function hitRect(p, box) {
-    if (!data.rect) return null;
+    if (!rectShown() || !getRect()) return null;
     const hs = rectHandles(box);
     for (const k of ["nw", "ne", "se", "sw", "n", "e", "s", "w"]) {
       const [hx, hy] = hs[k];
@@ -1093,6 +1157,29 @@ function setupNode(node) {
     const w = composeCanvas.width * s, h = composeCanvas.height * s;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(composeCanvas, (cw - w) / 2, (ch - h) / 2, w, h);
+    const box = imageBox();
+    if (box) drawRect(ctx, box);
+  }
+
+  function drawRect(ctx, box) {
+    const rect = getRect(), im = base();
+    if (!rect || !im) return;
+    const hs = rectHandles(box);
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.beginPath();
+    ctx.rect(box.x, box.y, box.w, box.h);
+    ctx.rect(hs.L, hs.T, hs.R - hs.L, hs.B - hs.T);
+    ctx.fill("evenodd");
+    ctx.strokeStyle = "#4af";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(hs.L, hs.T, hs.R - hs.L, hs.B - hs.T);
+    ctx.fillStyle = "#4af";
+    for (const k of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
+      const [hx, hy] = hs[k];
+      ctx.fillRect(hx - HANDLE / 2 - 1, hy - HANDLE / 2 - 1, HANDLE + 2, HANDLE + 2);
+    }
+    const pw = Math.round(rect[2] * im.naturalWidth), ph = Math.round(rect[3] * im.naturalHeight);
+    label(ctx, ratio() ? `${pw}×${ph} · ${ratioSelect.value}` : `${pw}×${ph}`, hs.L + 4, hs.T + 4);
   }
 
   const shapeCanvas = document.createElement("canvas");
@@ -1117,7 +1204,7 @@ function setupNode(node) {
     }
     toolButtons.style.display = m === "freehand" ? "inline-flex" : "none";
     clearBtn.style.display = m === "rectangle" || m === "freehand" ? "" : "none";
-    ratioSelect.style.display = m === "rectangle" ? "" : "none";
+    if (!slots) ratioSelect.style.display = m === "rectangle" ? "" : "none";
     revealBtn.style.display = img && current?.path ? "" : "none";
     // only when it differs from the stored name (dropped images get a hash, taken names a " (1)")
     const origin = img && current?.origin && current.origin !== baseOf(current.path) ? current.origin : "";
@@ -1127,7 +1214,7 @@ function setupNode(node) {
     maskDelBtn.style.display = m === "MaskEditor" && current?.mask ? "" : "none";
     paintDelBtn.style.display = current?.paint ? "" : "none";
     modeHint.textContent = {
-      MaskEditor: current?.mask ? "stored mask shown in red" : "",
+      MaskEditor: current?.mask && !slots?.fillOutside() ? "stored mask shown in red" : "",
       rectangle: "Drag to draw, drag edges/corners to adjust",
       freehand: "",
     }[m] ?? "";
@@ -1156,7 +1243,19 @@ function setupNode(node) {
     ctx.drawImage(img, box.x, box.y, box.w, box.h);
     if (paintLayer) ctx.drawImage(paintLayer, box.x, box.y, box.w, box.h);
 
-    if (m === "MaskEditor" && maskOverlay) ctx.drawImage(maskOverlay, box.x, box.y, box.w, box.h);
+    const outside = slots?.fillOutside() ? FILL_CSS[W("fill_color")?.value] || FILL_CSS.yellow : null;
+    if (m === "MaskEditor" && outside && maskKeep) {
+      // the picture as it comes out: colour outside the mask
+      tintCanvas.width = canvas.width; tintCanvas.height = canvas.height;
+      const tctx = tintCanvas.getContext("2d");
+      tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      tctx.fillStyle = outside;
+      tctx.fillRect(box.x, box.y, box.w, box.h);
+      tctx.globalCompositeOperation = "destination-out";
+      tctx.drawImage(maskKeep, box.x, box.y, box.w, box.h);
+      tctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(tintCanvas, 0, 0, cw, ch);
+    } else if (m === "MaskEditor" && maskOverlay) ctx.drawImage(maskOverlay, box.x, box.y, box.w, box.h);
     if (m === "MaskEditor" && maskBounds && W("crop_to_mask")?.value) {
       const [x, y, w, h] = maskBounds;
       ctx.strokeStyle = "#4af";
@@ -1167,24 +1266,7 @@ function setupNode(node) {
       label(ctx, `crop ${Math.round(w * img.naturalWidth)}×${Math.round(h * img.naturalHeight)}`, box.x + x * box.w + 4, box.y + y * box.h + 4);
     }
 
-    if (m === "rectangle" && data.rect) {
-      const hs = rectHandles(box);
-      ctx.fillStyle = "rgba(0,0,0,0.55)";
-      ctx.beginPath();
-      ctx.rect(box.x, box.y, box.w, box.h);
-      ctx.rect(hs.L, hs.T, hs.R - hs.L, hs.B - hs.T);
-      ctx.fill("evenodd");
-      ctx.strokeStyle = "#4af";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(hs.L, hs.T, hs.R - hs.L, hs.B - hs.T);
-      ctx.fillStyle = "#4af";
-      for (const k of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
-        const [hx, hy] = hs[k];
-        ctx.fillRect(hx - HANDLE / 2 - 1, hy - HANDLE / 2 - 1, HANDLE + 2, HANDLE + 2);
-      }
-      const pw = Math.round(data.rect[2] * img.naturalWidth), ph = Math.round(data.rect[3] * img.naturalHeight);
-      label(ctx, ratio() ? `${pw}×${ph} · ${ratioSelect.value}` : `${pw}×${ph}`, hs.L + 4, hs.T + 4);
-    }
+    if (rectShown() && m !== "freehand") drawRect(ctx, box);
 
     if (m === "freehand") {
       for (const c of [shapeCanvas, tintCanvas]) { c.width = canvas.width; c.height = canvas.height; }
@@ -1208,7 +1290,9 @@ function setupNode(node) {
         ctx.drawImage(tintCanvas, 0, 0);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-      if (bb) {
+      if (!drag) shapeBox = bb && [(bb.x - box.x) / box.w, (bb.y - box.y) / box.h, bb.w / box.w, bb.h / box.h];
+      if (rectShown()) drawRect(ctx, box); // Multi Image: over the painted shape
+      if (bb && !slots) {
         ctx.strokeStyle = "#4af";
         ctx.setLineDash([5, 4]);
         ctx.lineWidth = 1.5;
@@ -1271,12 +1355,19 @@ function setupNode(node) {
 
   // ------------------------------------------------------------ pointer
   canvas.addEventListener("pointerdown", (e) => {
-    if (composing()) {
-      if (e.button === 0) { e.stopPropagation(); openCompose(); }
-      return;
-    }
     const m = mode();
     const box = imageBox();
+    if (composing()) {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      const p = box && toRel(e, box);
+      const hit = box && hitRect(p, box);
+      if (!hit) { openCompose(); return; }
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      drag = { type: hit, start: p, rect: [...getRect()] };
+      return;
+    }
     if (!box || e.button !== 0) return;
     if (e.ctrlKey && srcImg) {
       e.preventDefault();
@@ -1287,7 +1378,7 @@ function setupNode(node) {
       try { canvas.setPointerCapture(e.pointerId); } catch {}
       return;
     }
-    if (m !== "rectangle" && m !== "freehand") {
+    if (!rectShown() && m !== "freehand") {
       if (!img) { e.stopPropagation(); showGallery(); }
       return;
     }
@@ -1295,8 +1386,9 @@ function setupNode(node) {
     e.stopPropagation();
     canvas.setPointerCapture(e.pointerId);
     const p = toRel(e, box);
-    if (m === "rectangle") {
-      const hit = hitRect(p, box);
+    const hit = hitRect(p, box);
+    // while painting only the handles belong to the rectangle
+    if (m !== "freehand" || (hit && hit !== "move")) {
       if (hit) {
         drag = { type: hit, start: p, rect: [...data.rect] };
       } else {
@@ -1319,8 +1411,10 @@ function setupNode(node) {
     hover = { x: p.x, y: p.y };
     const m = mode();
     if (!drag) {
+      const hit = hitRect(p, box);
+      if (composing()) { canvas.style.cursor = CURSORS[hit] || "pointer"; return; }
       if (e.ctrlKey && srcImg) { canvas.style.cursor = "grab"; return; }
-      if (m === "rectangle") canvas.style.cursor = CURSORS[hitRect(p, box)] || "crosshair";
+      if (rectShown() && (m !== "freehand" || (hit && hit !== "move"))) canvas.style.cursor = CURSORS[hit] || "crosshair";
       else canvas.style.cursor = m === "freehand" ? (tool === "lasso" ? "crosshair" : "none") : "default";
       if (m === "freehand") draw();
       return;
@@ -1347,7 +1441,7 @@ function setupNode(node) {
     if (drag.type === "move") {
       x = Math.min(Math.max(x + dx, 0), 1 - w);
       y = Math.min(Math.max(y + dy, 0), 1 - h);
-    } else if (ratio() && img) {
+    } else if (ratio() && base()) {
       [x, y, w, h] = constrainRect(drag.type, drag.rect, p);
     } else {
       let L = x, T = y, R = x + w, B = y + h;
@@ -1358,7 +1452,8 @@ function setupNode(node) {
       x = Math.min(L, R); y = Math.min(T, B);
       w = Math.abs(R - L); h = Math.abs(B - T);
     }
-    data.rect = [x, y, w, h];
+    drag.moved = true;
+    setRect([x, y, w, h]);
     draw();
   });
 
@@ -1377,8 +1472,17 @@ function setupNode(node) {
         if (st.s) st.s = Math.round(st.s * 1e4) / 1e4;
         data.strokes.push(st);
       }
-    } else if (data.rect && img && (data.rect[2] * img.naturalWidth < 2 || data.rect[3] * img.naturalHeight < 2)) {
-      data.rect = drag.type === "se" && drag.rect[2] === 0 ? null : drag.rect;
+    } else {
+      const r = getRect(), im = base();
+      if (r && im && (r[2] * im.naturalWidth < 2 || r[3] * im.naturalHeight < 2)) {
+        setRect(drag.type === "se" && drag.rect[2] === 0 ? null : drag.rect);
+      }
+      if (composing()) {
+        const click = !drag.moved;
+        drag = null;
+        if (click) openCompose(); else saveRect();
+        return;
+      }
     }
     drag = null;
     save();
@@ -1462,7 +1566,7 @@ function setupNode(node) {
       loadCurrent();
     }
     if (composeDataWidget && composeDataWidget.value !== lastComposeData) renderComposePreview();
-    const look = `${mode()}|${W("fill_color")?.value}|${W("crop_to_mask")?.value}|${composing()}|${current?.mask}|${current?.paint}`;
+    const look = `${mode()}|${W("fill_color")?.value}|${W("crop_to_mask")?.value}|${composing()}|${current?.mask}|${current?.paint}|${slots?.fillOutside()}`;
     if (changed || look !== lastLook) {
       lastLook = look;
       draw();
@@ -1486,6 +1590,7 @@ function setupNode(node) {
     const resize = !!W("resize")?.value;
     const show = { mask_source: !comp, crop_to_mask: !comp, fill_color: !comp && mode() === "freehand" };
     for (const name of RESIZE_WIDGETS) show[name] = resize;
+    slots?.visibility(show);
     let changed = false;
     for (const [name, visible] of Object.entries(show)) {
       const w = W(name);
@@ -1513,7 +1618,7 @@ function setupNode(node) {
     renderSelects();
     renderDropButton();
     syncWidgetVisibility();
-    ratioSelect.value = RECT_RATIOS.some(([k]) => k === node.properties.castRectRatio) ? node.properties.castRectRatio : "free";
+    ratioSelect.value = storedRatio();
     return r;
   };
 
@@ -1525,6 +1630,44 @@ function setupNode(node) {
     offMoved();
     return onRemoved?.apply(this, arguments);
   };
+
+  slots?.attach({
+    pick, handleUpload, openCompose, openMaskEditor, draw, toggleCrop, ratioSelect,
+    hasCrop: () => !!getRect(),
+    refreshPreview: renderComposePreview,
+    // fn makes another slot the active one (or replaces its content)
+    change(fn) {
+      watchNodeImages(); // a MaskEditor result still belongs to the old slot
+      clearTimeout(shapeTimer);
+      sendShape?.();
+      clearTimeout(meTimer);
+      meToken++;
+      composeToken++;
+      drag = null;
+      pendingShape = null;
+      fn();
+      data = parseData(dataWidget.value);
+      lastDataValue = dataWidget.value;
+      ratioSelect.value = storedRatio();
+      current = null; img = srcImg = srcMask = srcPaint = null;
+      maskOverlay = maskKeep = maskBounds = paintLayer = null;
+      meRef = null;
+      setNodeImages(null);
+      message = "";
+      singleInfo = navLabel = "";
+      composeCanvas = null;
+      composeInfo = "";
+      shapeBox = null;
+      const path = pathWidget.value;
+      if (path && !path.startsWith("@drop/")) node.properties.castDir = dirOf(path);
+      renderSelects();
+      renderRotUI();
+      syncWidgetVisibility();
+      renderComposePreview();
+      loadCurrent(true);
+      draw();
+    },
+  });
 
   setTool(tool);
   renderRotUI();

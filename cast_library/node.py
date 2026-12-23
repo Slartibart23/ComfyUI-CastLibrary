@@ -459,7 +459,8 @@ class CastLibraryLoadImage:
 
         return out_image, out_mask, final_w, final_h, filename_stem, folder, folder_name, text or ""
 
-    def _load_single(self, library_image, mask_source, fill_color, crop_data, crop_to_mask):
+    def _load_single(self, library_image, mask_source, fill_color, crop_data, crop_to_mask, fill_outside=False,
+                     crop_rect=False):
         image_path = lib.image_file(library_image)
         filename_stem = os.path.splitext(os.path.basename(image_path))[0]
         folder, folder_name = lib.describe(library_image)
@@ -470,6 +471,7 @@ class CastLibraryLoadImage:
         img_w, img_h = rgb.size
         rot = lib.normalize_rot(self._parse_crop_data(crop_data).get("rot"))
         stored = lib.load_mask(image_path, (img_w, img_h))
+        painted_mask = stored is not None
         paint = lib.load_paint(image_path, (img_w, img_h))
 
         if lib.rot_active(rot):
@@ -502,8 +504,19 @@ class CastLibraryLoadImage:
                 out_image = out_image * (1.0 - pa) + p[..., :3] * pa
 
         out_image, out_mask = self._apply_mask_source(out_image, out_mask, mask_source, crop_data, fill_color)
+        if fill_outside and mask_source == "MaskEditor" and painted_mask:
+            # Multi Image node; freehand is always filled, and an alpha channel is no mask to keep
+            color = torch.tensor(FILL_COLORS.get(fill_color, FILL_COLORS["yellow"]), dtype=out_image.dtype)
+            keep = out_mask.unsqueeze(-1)
+            out_image = out_image * keep + color * (1.0 - keep)
         if crop_to_mask:
             out_image, out_mask = self._crop_to_mask(out_image, out_mask)
+        if crop_rect:
+            # Multi Image node: the rectangle crops whatever the mask is; no rectangle, no crop
+            box = self._rect_to_pixels(self._parse_crop_data(crop_data).get("rect"), out_image.shape[2], out_image.shape[1])
+            if box:
+                x0, y0, x1, y1 = box
+                out_image, out_mask = out_image[:, y0:y1, x0:x1, :], out_mask[:, y0:y1, x0:x1]
         out_image, out_mask = self._limit_size(out_image, out_mask)
         return out_image, out_mask, filename_stem, folder, folder_name
 
