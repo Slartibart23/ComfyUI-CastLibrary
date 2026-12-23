@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-castlibrary"
 description = "Cast Library: an image library inside ComfyUI with your own folder tree. Pick, upload, move and delete images and manage folders right in the node, step through a folder and view images large. Outputs image + mask (MaskEditor, rectangle or freehand) with crop to mask, rotation (90 degree steps or free), optional resize and a 2048 px limit, plus file and folder names and a free text field. Compose mode arranges several images on one canvas (row, column, grid or free; scale, crop, rotate, paint) and saves the result as JPG."
-version = "1.10.0"
+version = "1.11.0"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = []

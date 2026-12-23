@@ -91,13 +91,13 @@ Bis zu fünf Bilder oder Kompositionen in einer Node, frei gemischt. Ausgänge: 
 
 | Bedienelement | Funktion |
 | --- | --- |
-| Plätze A bis E | Klick wählt den Platz, bearbeitet wird er darunter. Einen Platz auf einen anderen ziehen tauscht beide. Abgelegte Dateien landen im Platz unter der Maus, mehrere Dateien füllen auch die leeren Plätze |
+| Picture_A bis Picture_E | Der Name über jeder Zelle ist ihr Ausgang. Ein Klick auf das Bild öffnet die Bibliothek, um ein anderes Bild zu wählen (bei einer Komposition den Composer). Ein Klick auf den Namen darüber oder den Dateinamen darunter wählt den Platz nur aus, bearbeitet wird er weiter unten. ✕ oben rechts entfernt das Bild oder die Komposition aus dem Platz; in der Bibliothek wird nichts gelöscht. Einen Platz auf einen anderen ziehen tauscht beide. Abgelegte Dateien landen im Platz unter der Maus, mehrere Dateien füllen auch die leeren Plätze |
 | ON / OFF am Platz | Schaltet jeden Platz einzeln ein und aus. Der Inhalt eines ausgeschalteten Platzes bleibt erhalten |
 | 🖼 Image / 🧩 Composition | Was der Platz ausgibt. Beim Umschalten bleibt beides erhalten |
 | ✂ Crop | Jeder Platz hat sein eigenes Viereck, für ein Bild wie für eine Komposition. Solange das Viereck da ist, wird der Platz darauf zugeschnitten; ohne Viereck kommt das ganze Bild. Der Knopf setzt das Viereck (um die Maske, falls es eine gibt) oder entfernt es; bei einem Bild lässt es sich auch in der Vorschau aufziehen, ein Klick daneben entfernt es. Daneben steht das Seitenverhältnis: Free oder ein Preset; die Wahl eines Presets setzt auch gleich das Viereck |
 | Mask | MaskEditor oder Freihand, für jeden Platz. Eine Maske allein schneidet nicht zu |
 | 🎨 Fill outside | Alles außerhalb der Maske bekommt die gewählte Farbe (MaskEditor; Freihand macht das immer) |
-| ✕ Clear slot | Leert den Platz; in der Bibliothek wird nichts gelöscht |
+| ✕ Clear slot | Leert den gewählten Platz, wie das ✕ in seiner Zelle; in der Bibliothek wird nichts gelöscht |
 | 💾 Save in | Speichert den Platz in einem beliebigen Bibliotheksordner (＋ legt einen neuen an), als JPG (95 %) oder PNG, ohne etwas zu überschreiben. Dateiname mit `{name}`, `{slot}`, `{date}`, `{time}`. Ein Einzelbild wird so gespeichert, wie es aus der Node kommt, eine Komposition mit 2048 px an der längsten Seite |
 | 🧩 Edit layout | Eine hier gespeicherte Komposition behält ihr Layout (`<name>.compose.json`, in der Galerie mit C markiert). Bild in einem beliebigen Platz wählen und weiterbearbeiten |
 | resize … | Nur für Bild A, unter der Vorschau, höchstens 2048 px |

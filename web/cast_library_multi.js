@@ -106,28 +106,37 @@ function setupMulti(node) {
   const stop = (e) => e.stopPropagation();
   const bar = el("div", "display:flex;gap:6px;flex:0 0 auto;font:12px sans-serif;");
   const cards = slots.map((_, i) => {
-    const card = el("div", "position:relative;flex:1 1 0;min-width:0;border:2px solid #555;border-radius:6px;background:#222;cursor:pointer;overflow:hidden;user-select:none;");
+    // name of the output above the cell; in the cell the picture and below it the file name
+    const card = el("div", "flex:1 1 0;min-width:0;cursor:pointer;user-select:none;");
     card.tabIndex = 0;
+    const head = el("div", "padding:0 2px 2px;text-align:center;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", `Picture_${LETTERS[i]}`);
+    const cell = el("div", "border:2px solid #555;border-radius:6px;background:#222;overflow:hidden;");
+    const view = el("div", "position:relative;");
     const canvas = el("canvas", "display:block;width:100%;height:84px;pointer-events:none;");
     canvas.width = canvas.height = 1;
     const label = el("div", "flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ddd;pointer-events:none;");
     const onOff = button("", "", () => { slots[i].on = slots[i].on === false; commit(); renderBar(); },
       "flex:0 0 auto;width:38px;padding:1px 0;text-align:center;border-radius:9px;font-weight:bold;font-size:11px;");
     onOff.setAttribute("role", "switch");
+    const bRemove = button("✕", `Remove the content of Picture_${LETTERS[i]} (nothing is deleted in the library)`, () => clearSlot(i),
+      "position:absolute;top:3px;right:3px;width:20px;height:20px;padding:0;text-align:center;font-weight:bold;background:rgba(150,30,30,0.9);color:#fff;");
     const foot = el("div", "display:flex;align-items:center;gap:4px;padding:2px 3px 3px 5px;");
     foot.append(label, onOff);
-    card.append(canvas, foot);
-    // click = select, drag onto another slot = swap
+    view.append(canvas, bRemove);
+    cell.append(view, foot);
+    card.append(head, cell);
+    // click on the picture = choose another one, click on the name = only select,
+    // drag onto another slot = swap
     let press = null;
-    const mark = (k) => cards.forEach((c, n) => { c.card.style.outline = n === k ? "2px dashed #4af" : ""; });
+    const mark = (k) => cards.forEach((c, n) => { c.cell.style.outline = n === k ? "2px dashed #4af" : ""; });
     const under = (e) => {
       const hit = document.elementFromPoint(e.clientX, e.clientY);
       return cards.findIndex((c) => c.card.contains(hit));
     };
     card.addEventListener("pointerdown", (e) => {
       stop(e);
-      if (e.button !== 0 || onOff.contains(e.target)) return;
-      press = { x: e.clientX, y: e.clientY, moved: false };
+      if (e.button !== 0 || onOff.contains(e.target) || bRemove.contains(e.target)) return;
+      press = { x: e.clientX, y: e.clientY, moved: false, picture: view.contains(e.target) };
       try { card.setPointerCapture(e.pointerId); } catch {}
     });
     card.addEventListener("pointermove", (e) => {
@@ -142,12 +151,13 @@ function setupMulti(node) {
     const release = (e, cancelled) => {
       if (!press) return;
       stop(e);
-      const { moved } = press;
+      const { moved, picture } = press;
       press = null;
       card.style.cursor = "pointer";
       mark(-1);
       if (cancelled) return;
       if (moved) swap(i, under(e));
+      else if (picture) choose(i);
       else select(i);
     };
     card.addEventListener("pointerup", (e) => release(e, false));
@@ -161,13 +171,20 @@ function setupMulti(node) {
     card.addEventListener("dragleave", () => mark(-1));
     card.addEventListener("drop", (e) => { mark(-1); if (hasFiles(e)) dropAt = i; });
     bar.append(card);
-    return { card, canvas, label, onOff, key: null, token: 0 };
+    return { card, head, cell, canvas, label, onOff, bRemove, key: null, token: 0 };
   });
 
   function select(i) {
     if (i === active()) return;
     editor.change(() => { node.properties.castSlot = i; loadedInfo = null; });
     render();
+  }
+
+  // another picture for this slot; a composition is changed in the composer
+  function choose(i) {
+    select(i);
+    if (slot().compose) editor.openCompose();
+    else editor.showGallery();
   }
 
   function swap(a, b) {
@@ -184,20 +201,34 @@ function setupMulti(node) {
     render();
   }
 
-  function clearSlot() {
-    editor.change(() => { slots[active()] = { ...emptySlot(), on: slot().on }; loadedInfo = null; commit(); });
+  // one undo step of its own (Ctrl+Z), so a slot emptied by mistake comes back
+  // without taking the change before it along
+  const undoPoint = () => {
+    const t = app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
+    try { t?.captureCanvasState ? t.captureCanvasState() : t?.checkState?.(); } catch {}
+  };
+
+  function clearSlot(i = active()) {
+    undoPoint();
+    const clear = () => { slots[i] = { ...emptySlot(), on: slots[i].on }; commit(); };
+    if (i === active()) editor.change(() => { clear(); loadedInfo = null; });
+    else clear(); // the editor shows another slot and stays there
+    undoPoint();
     render();
   }
 
   function renderBar() {
     cards.forEach((c, i) => {
       const s = slots[i], off = s.on === false, filled = isFilled(s);
-      c.card.style.borderColor = i === active() ? "#4a9eff" : "#555";
+      c.cell.style.borderColor = i === active() ? "#4a9eff" : "#555";
+      c.head.style.color = i === active() ? "#4a9eff" : off ? "#888" : "var(--input-text,#ddd)";
+      c.bRemove.style.display = filled ? "" : "none";
       c.card.setAttribute("aria-pressed", String(i === active()));
-      const kind = s.compose ? "Comp." : s.path ? baseOf(s.path) : "empty";
-      c.label.textContent = `${LETTERS[i]} · ${filled ? kind : "empty"}`;
-      c.card.title = `Picture ${LETTERS[i]}: ${filled ? (s.compose ? "composition" : s.path) : "empty"}${off ? " (off)" : ""}` +
-        "\nClick to edit, drag onto another slot to swap, drop image files here";
+      const kind = s.compose ? "Composition" : s.path ? baseOf(s.path) : "empty";
+      c.label.textContent = filled ? kind : "empty";
+      c.card.title = `Picture_${LETTERS[i]}: ${filled ? (s.compose ? "composition" : s.path) : "empty"}${off ? " (off)" : ""}` +
+        `\nClick the picture to ${s.compose ? "open the composer" : "choose an image in the library"}, click the name to only select this slot,` +
+        "\ndrag onto another slot to swap, drop image files here";
       c.canvas.style.opacity = off ? "0.25" : "";
       c.label.style.color = off ? "#888" : "#ddd";
       c.onOff.textContent = off ? "OFF" : "ON";

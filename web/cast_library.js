@@ -1632,7 +1632,7 @@ export function setupNode(node, slots = null) {
   };
 
   slots?.attach({
-    pick, handleUpload, openCompose, openMaskEditor, draw, toggleCrop, ratioSelect,
+    pick, showGallery, handleUpload, openCompose, openMaskEditor, draw, toggleCrop, ratioSelect,
     hasCrop: () => !!getRect(),
     refreshPreview: renderComposePreview,
     // fn makes another slot the active one (or replaces its content)
