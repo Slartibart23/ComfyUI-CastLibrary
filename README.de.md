@@ -7,7 +7,22 @@ skaliert) in den Workflow.
 
 [English](README.md)
 
+<table>
+<tr>
+<td width="50%" align="center" valign="top"><a href="#die-node-cast-library--load--resize-image"><img src="docs/images/single-image.png" alt="Die Node mit einem Zuschnitt-Rechteck auf einem Wohnzimmerbild, daneben das zugeschnittene Ergebnis"></a><br>Ein Bild mit Zuschnitt und Maske</td>
+<td width="50%" align="center" valign="top"><a href="#die-zweite-node-cast-library--multi-image-5"><img src="docs/images/multi-image.png" alt="Die Multi-Image-Node mit fünf Zellen, daneben die Ausgänge picture_A bis picture_D"></a><br>Fünf Bilder oder Kompositionen in einer Node</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><a href="#die-galerie"><img src="docs/images/gallery.png" alt="Die Galerie mit dem Ordnerbaum links und den Bildern des Ordners BACKGROUNDS"></a><br>Die Galerie mit eigenen Ordnern</td>
+<td width="50%" align="center" valign="top"><a href="#compose-mehrere-bilder-in-einem-bild"><img src="docs/images/composer.png" alt="Der Composer mit zwei Figuren und einer Pflanze vor einem Strand"></a><br>Der Composer</td>
+</tr>
+</table>
+
+<sub>Die Bilder in den Screenshots sind gezeichnete Beispiele; die Bibliothek ist am Anfang leer.</sub>
+
 ## Die Node: Cast Library · Load & Resize Image
+
+![Die Node mit einem Zuschnitt-Rechteck auf einem Wohnzimmerbild, daneben das zugeschnittene Ergebnis](docs/images/single-image.png)
 
 | Element | Funktion |
 | --- | --- |
@@ -49,6 +64,8 @@ und ist in der Vorschau der Node zu sehen. *Remove paint* entfernt sie wieder.
 
 ## Compose: mehrere Bilder in einem Bild
 
+![Der Composer mit zwei Figuren und einer Pflanze vor einem Strand](docs/images/composer.png)
+
 Ist `compose` an, öffnet **🧩 Compose** (oder ein Klick auf die Vorschau) den Composer:
 
 * **＋ Add images** öffnet die Galerie; jeder Klick fügt ein Bild hinzu, aus beliebigen
@@ -86,6 +103,8 @@ jederzeit wieder bearbeiten und folgt Bildern, die in der Galerie verschoben wer
 
 ## Die zweite Node: Cast Library · Multi Image (5)
 
+![Die Multi-Image-Node mit fünf Zellen, daneben die Ausgänge picture_A bis picture_D](docs/images/multi-image.png)
+
 Bis zu fünf Bilder oder Kompositionen in einer Node, frei gemischt. Ausgänge: `picture_A` … `picture_E`
 (je höchstens 2048 px) und ein Ausgang `text` mit dem Text aus dem Textfeld der Node.
 
@@ -108,6 +127,8 @@ steht neben der Vorschau, in einer schmalen Node darüber. MaskEditor-Masken
 liegen beim Bibliotheksbild, dasselbe Bild in zwei Plätzen teilt sich also seine Maske.
 
 ## Die Galerie
+
+![Die Galerie mit dem Ordnerbaum links und den Bildern des Ordners BACKGROUNDS](docs/images/gallery.png)
 
 * **Ordnerbaum** links, beliebig tief. ▾/▸ klappt einen Ordner zu und auf.
 * **Ordner:** *＋ Folder* legt einen Unterordner im angezeigten Ordner an, *Rename*,

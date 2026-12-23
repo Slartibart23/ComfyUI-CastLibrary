@@ -6,7 +6,22 @@ gallery and get it into your workflow as **image + mask** with optional crop and
 
 [Deutsche Anleitung](README.de.md)
 
+<table>
+<tr>
+<td width="50%" align="center" valign="top"><a href="#the-node-cast-library--load--resize-image"><img src="docs/images/single-image.png" alt="The node with a crop rectangle on a living room picture, next to it the cropped output"></a><br>One image with crop and mask</td>
+<td width="50%" align="center" valign="top"><a href="#the-second-node-cast-library--multi-image-5"><img src="docs/images/multi-image.png" alt="The Multi Image node with five cells, next to it the outputs picture_A to picture_D"></a><br>Five images or compositions in one node</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><a href="#the-gallery"><img src="docs/images/gallery.png" alt="The gallery with the folder tree on the left and the pictures of the folder BACKGROUNDS"></a><br>The gallery with your own folders</td>
+<td width="50%" align="center" valign="top"><a href="#compose-several-images-in-one-picture"><img src="docs/images/composer.png" alt="The composer with two figures and a plant in front of a beach"></a><br>The composer</td>
+</tr>
+</table>
+
+<sub>The pictures in the screenshots are drawn examples; the library starts empty.</sub>
+
 ## The node: Cast Library · Load & Resize Image
+
+![The node with a crop rectangle on a living room picture, next to it the cropped output](docs/images/single-image.png)
 
 | Control | What it does |
 | --- | --- |
@@ -48,6 +63,8 @@ with a solid colour. That colour becomes part of the output image, in every
 
 ## Compose: several images in one picture
 
+![The composer with two figures and a plant in front of a beach](docs/images/composer.png)
+
 With `compose` on, **🧩 Compose** (or a click on the preview) opens the composer:
 
 * **＋ Add images** opens the gallery; every click adds an image, from any folder.
@@ -82,6 +99,8 @@ time; it follows images moved in the gallery.
 
 ## The second node: Cast Library · Multi Image (5)
 
+![The Multi Image node with five cells, next to it the outputs picture_A to picture_D](docs/images/multi-image.png)
+
 Up to five images or compositions in one node, freely mixed. Outputs: `picture_A` … `picture_E`
 (each at most 2048 px) and one `text` output with the text from the node's text field.
 
@@ -104,6 +123,8 @@ preview; in a narrow node they move above it. MaskEditor masks are stored with
 the library image, so the same image in two slots shares its mask.
 
 ## The gallery
+
+![The gallery with the folder tree on the left and the pictures of the folder BACKGROUNDS](docs/images/gallery.png)
 
 * **Folder tree** on the left, any depth. ▾/▸ folds a folder.
 * **Folders:** *＋ Folder* creates a sub folder of the shown folder, *Rename*, *Move* and

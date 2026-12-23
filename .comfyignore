@@ -3,5 +3,6 @@
 .gitattributes
 .comfyignore
 tests/
+docs/
 __pycache__/
 *.pyc
