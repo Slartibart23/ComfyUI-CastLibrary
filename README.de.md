@@ -28,7 +28,7 @@ skaliert) in den Workflow.
 | --- | --- |
 | Schalter Active / Muted | Ganz oben in der Node. Schaltet die Node stumm (wie Strg+M): Eine stummgeschaltete Node wird nicht ausgeführt und gibt nichts aus. Die Node ist grün, wenn sie aktiv ist, und rot, wenn sie stumm ist |
 | Ordner-Auswahl | Der Ordner für Galerie und Upload |
-| 🖼 Gallery | Öffnet das Bibliotheksfenster (siehe unten). Ein Klick übernimmt ein Bild |
+| 🖼 Gallery | Öffnet das Bibliotheksfenster (siehe unten). Ein Klick übernimmt ein Bild. Ist kein Bild geladen, öffnet es auch ein Klick auf die leere Vorschau |
 | ⬆ | Bilder in den gewählten Ordner hochladen. Dateien können auch auf die Node gezogen werden |
 | 📂 | Öffnet den gewählten Ordner im Explorer |
 | 📍 Show file | Öffnet den Explorer mit der geladenen Bilddatei markiert, dort wo sie auf der Festplatte liegt |
@@ -110,7 +110,7 @@ Bis zu fünf Bilder oder Kompositionen in einer Node, frei gemischt. Ausgänge: 
 
 | Bedienelement | Funktion |
 | --- | --- |
-| Picture_A bis Picture_E | Der Name über jeder Zelle ist ihr Ausgang. Ein Klick auf das Bild öffnet die Bibliothek, um ein anderes Bild zu wählen (bei einer Komposition den Composer). Ein Klick auf den Namen darüber oder den Dateinamen darunter wählt den Platz nur aus, bearbeitet wird er weiter unten. ✕ oben rechts entfernt das Bild oder die Komposition aus dem Platz; in der Bibliothek wird nichts gelöscht. Einen Platz auf einen anderen ziehen tauscht beide. Abgelegte Dateien landen im Platz unter der Maus, mehrere Dateien füllen auch die leeren Plätze |
+| Picture_A bis Picture_E | Der Name über jeder Zelle ist ihr Ausgang. Ein Klick wählt den Platz aus, bearbeitet wird er weiter unten. Bei einem leeren Platz öffnet der Klick zusätzlich die Galerie, um ein Bild zu wählen. ✕ oben rechts entfernt das Bild oder die Komposition aus dem Platz; in der Bibliothek wird nichts gelöscht, und der nächste Klick öffnet die Galerie. Ein anderes Bild für einen gefüllten Platz wählst du über *🖼 Gallery*. Einen Platz auf einen anderen ziehen tauscht beide. Abgelegte Dateien landen im Platz unter der Maus, mehrere Dateien füllen auch die leeren Plätze |
 | ON / OFF am Platz | Schaltet jeden Platz einzeln ein und aus. Der Inhalt eines ausgeschalteten Platzes bleibt erhalten |
 | 🖼 Image / 🧩 Composition | Was der Platz ausgibt. Beim Umschalten bleibt beides erhalten |
 | ✂ Crop | Jeder Platz hat sein eigenes Viereck, für ein Bild wie für eine Komposition. Solange das Viereck da ist, wird der Platz darauf zugeschnitten; ohne Viereck kommt das ganze Bild. Der Knopf setzt das Viereck (um die Maske, falls es eine gibt) oder entfernt es; bei einem Bild lässt es sich auch in der Vorschau aufziehen, ein Klick daneben entfernt es. Daneben steht das Seitenverhältnis: Free oder ein Preset; die Wahl eines Presets setzt auch gleich das Viereck |

@@ -125,8 +125,7 @@ function setupMulti(node) {
     view.append(canvas, bRemove);
     cell.append(view, foot);
     card.append(head, cell);
-    // click on the picture = choose another one, click on the name = only select,
-    // drag onto another slot = swap
+    // click = select; an empty cell also opens the library. Drag onto another slot = swap
     let press = null;
     const mark = (k) => cards.forEach((c, n) => { c.cell.style.outline = n === k ? "2px dashed #4af" : ""; });
     const under = (e) => {
@@ -136,7 +135,7 @@ function setupMulti(node) {
     card.addEventListener("pointerdown", (e) => {
       stop(e);
       if (e.button !== 0 || onOff.contains(e.target) || bRemove.contains(e.target)) return;
-      press = { x: e.clientX, y: e.clientY, moved: false, picture: view.contains(e.target) };
+      press = { x: e.clientX, y: e.clientY, moved: false, inCell: cell.contains(e.target) };
       try { card.setPointerCapture(e.pointerId); } catch {}
     });
     card.addEventListener("pointermove", (e) => {
@@ -151,13 +150,13 @@ function setupMulti(node) {
     const release = (e, cancelled) => {
       if (!press) return;
       stop(e);
-      const { moved, picture } = press;
+      const { moved, inCell } = press;
       press = null;
       card.style.cursor = "pointer";
       mark(-1);
       if (cancelled) return;
       if (moved) swap(i, under(e));
-      else if (picture) choose(i);
+      else if (inCell && !isFilled(slots[i])) fill(i);
       else select(i);
     };
     card.addEventListener("pointerup", (e) => release(e, false));
@@ -180,8 +179,8 @@ function setupMulti(node) {
     render();
   }
 
-  // another picture for this slot; a composition is changed in the composer
-  function choose(i) {
+  // something for an empty slot: an image, or images for an empty composition
+  function fill(i) {
     select(i);
     if (slot().compose) editor.openCompose();
     else editor.showGallery();
@@ -227,8 +226,8 @@ function setupMulti(node) {
       const kind = s.compose ? "Composition" : s.path ? baseOf(s.path) : "empty";
       c.label.textContent = filled ? kind : "empty";
       c.card.title = `Picture_${LETTERS[i]}: ${filled ? (s.compose ? "composition" : s.path) : "empty"}${off ? " (off)" : ""}` +
-        `\nClick the picture to ${s.compose ? "open the composer" : "choose an image in the library"}, click the name to only select this slot,` +
-        "\ndrag onto another slot to swap, drop image files here";
+        `\n${filled ? "Click to select and edit" : s.compose ? "Click to open the composer" : "Click to choose an image in the library"}, ` +
+        "drag onto another slot to swap, drop image files here";
       c.canvas.style.opacity = off ? "0.25" : "";
       c.label.style.color = off ? "#888" : "#ddd";
       c.onOff.textContent = off ? "OFF" : "ON";

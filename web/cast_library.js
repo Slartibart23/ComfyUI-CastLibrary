@@ -705,7 +705,7 @@ export function setupNode(node, slots = null) {
     const token = ++loadToken;
     if (!path) {
       current = null; img = srcImg = srcMask = srcPaint = null; maskOverlay = null; paintLayer = null; meRef = null;
-      message = "No image – click 🖼 Gallery";
+      message = "No image – click here to choose one";
       singleInfo = "";
       navLabel = "No image";
       setNodeImages(null);
@@ -1368,7 +1368,9 @@ export function setupNode(node, slots = null) {
       drag = { type: hit, start: p, rect: [...getRect()] };
       return;
     }
-    if (!box || e.button !== 0) return;
+    if (e.button !== 0) return;
+    if (!pathWidget.value) { e.preventDefault(); e.stopPropagation(); showGallery(); return; } // empty: choose an image
+    if (!box) return;
     if (e.ctrlKey && srcImg) {
       e.preventDefault();
       e.stopPropagation();
@@ -1406,7 +1408,7 @@ export function setupNode(node, slots = null) {
 
   canvas.addEventListener("pointermove", (e) => {
     const box = imageBox();
-    if (!box) return;
+    if (!box) { canvas.style.cursor = composing() || !pathWidget.value ? "pointer" : "default"; return; }
     const p = toRel(e, box);
     hover = { x: p.x, y: p.y };
     const m = mode();

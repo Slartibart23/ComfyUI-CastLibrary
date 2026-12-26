@@ -27,7 +27,7 @@ gallery and get it into your workflow as **image + mask** with optional crop and
 | --- | --- |
 | Active / Muted switch | At the top of the node. Mutes the node (the same as Ctrl+M): a muted node is not run and outputs nothing. The node turns green when active and red when muted |
 | Folder dropdown | The folder for the gallery and for uploads |
-| 🖼 Gallery | Opens the library window (see below). Click an image to use it |
+| 🖼 Gallery | Opens the library window (see below). Click an image to use it. While no image is loaded, a click on the empty preview opens it too |
 | ⬆ | Upload images into the selected folder. You can also drop files onto the node |
 | 📂 | Opens the selected folder in Explorer |
 | 📍 Show file | Opens Explorer with the loaded image file selected, where it is stored on disk |
@@ -106,7 +106,7 @@ Up to five images or compositions in one node, freely mixed. Outputs: `picture_A
 
 | Control | What it does |
 | --- | --- |
-| Picture_A to Picture_E | The name above each cell is its output. A click on the picture opens the library to choose another image (in a composition it opens the composer). A click on the name above or the file name below only selects the slot, to edit it further down. ✕ at the top right removes the image or composition from the slot; nothing is deleted in the library. Drag a slot onto another one to swap them. Dropped files go into the slot under the mouse; several files also fill the empty slots |
+| Picture_A to Picture_E | The name above each cell is its output. A click selects the slot, to edit it further down. A click on an empty slot also opens the gallery to choose an image. ✕ at the top right removes the image or composition from the slot; nothing is deleted in the library, and the next click opens the gallery. To pick another image for a filled slot, use *🖼 Gallery*. Drag a slot onto another one to swap them. Dropped files go into the slot under the mouse; several files also fill the empty slots |
 | ON / OFF on a slot | Switches each slot on or off by itself. The content of a slot that is off is kept |
 | 🖼 Image / 🧩 Composition | What this slot gives. Both are kept when you switch |
 | ✂ Crop | Each slot has its own rectangle, for an image as well as a composition. While there is a rectangle, the slot is cropped to it; without one it gives the whole picture. The button sets the rectangle (around the mask, if there is one) or removes it; on an image you can also draw it in the preview, and a click outside removes it. Next to it the aspect ratio: Free or a preset; choosing a preset also sets the rectangle |
